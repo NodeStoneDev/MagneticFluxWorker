@@ -1,0 +1,47 @@
+# Cloudflare Worker control plane for MagneticFlux.
+#
+# Secrets (set with `wrangler secret put`, never committed):
+#   MINISIGN_PRIVATE_KEY  base64 of the 158-byte unencrypted Minisign secret key
+#                         (the single base64 payload line of minisign.key).
+#
+# The D1 database must exist before deploy; replace database_id with the value
+# printed by `wrangler d1 create magneticflux-control`.
+#
+# On /v1/locks/complete the Worker writes ONLY the final pointer objects to the
+# R2 bucket below (latest.json + its .minisig). Immutable objects (.torrent,
+# assets/nsci/*, assets/files/*) are uploaded directly by the provider.
+
+name = "magneticflux-control"
+main = "src/index.ts"
+compatibility_date = "2025-09-01"
+workers_dev = false
+
+# Custom domain route. Requires the nodest.one zone to be active on this account.
+routes = [
+  { pattern = "flux.nodest.one", custom_domain = true }
+]
+
+[vars]
+MINISIGN_PUBLIC_KEY = "RWSDsxUzF3dwx5sVM6sxlIE1S2HzTJtaOtEOSKQiX6ArWc7u3hcDcaTk"
+LEASE_TTL_SECONDS = "900"
+HEARTBEAT_INTERVAL_SECONDS = "180"
+MAX_CLOCK_SKEW_SECONDS = "900"
+ALLOWED_PROTOCOLS = "v010,v011"
+MAX_ITEMS = "16"
+MAX_NSCL_BYTES = "8388608"
+# Maps machine bucket names -> { R2 binding name, optional key prefix }.
+R2_BINDINGS = '{"asxz-r2":{"binding":"MANIFESTS","prefix":""}}'
+
+[[d1_databases]]
+binding = "DB"
+database_name = "magneticflux-control"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "migrations"
+
+# R2 bucket holding the published NSCL pointers and their signatures:
+#   [prefix/]<protocol>/<namespace>/latest.json
+#   [prefix/]<protocol>/<namespace>/latest.json.minisig              (v010/v011, legacy)
+#   [prefix/]<protocol>/<namespace>/latest.json.<revision>.minisig   (v012)
+[[r2_buckets]]
+binding = "MANIFESTS"
+bucket_name = "ncs"

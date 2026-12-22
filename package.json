@@ -1,0 +1,29 @@
+{
+  "name": "magneticflux-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker control plane for MagneticFlux: revision/lease coordination and Minisign signing of NSCL manifests.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "deploy": "wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply magneticflux-control --local",
+    "db:migrate:remote": "wrangler d1 migrations apply magneticflux-control --remote",
+    "bootstrap:local": "node scripts/bootstrap.mjs --local",
+    "bootstrap:remote": "node scripts/bootstrap.mjs --remote"
+  },
+  "dependencies": {
+    "blakejs": "^1.2.1",
+    "tweetnacl": "^1.0.3"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.2"
+  }
+}

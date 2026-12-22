@@ -1,0 +1,236 @@
+{
+  "filetype": "nscl/v0.11",
+  "namespace": "minecraft",
+  "revision": 6,
+  "generatedBy": "ncs-magneticflux-worker-cn-s2",
+  "generateDate": "2026-12-20T07:25:05Z",
+  "nsci": "sha256:00e173890ef544284487da0af0dd13559699bf1c960e082d5a9becc09ba7e269",
+  "assets": {
+    "torrents": {
+      "0854c80d904860405006c026dced6cd2d497423b10a62f3cc08d28d7484e907e": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/0854c80d904860405006c026dced6cd2d497423b10a62f3cc08d28d7484e907e.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:12200854c80d904860405006c026dced6cd2d497423b10a62f3cc08d28d7484e907e&dn=minecraft-1.10-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "0d7cbe2551b9a6e0810879c7b84d5bb6a7b0788a2c584d5b80dc98ac62f2d5d5": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/0d7cbe2551b9a6e0810879c7b84d5bb6a7b0788a2c584d5b80dc98ac62f2d5d5.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:12200d7cbe2551b9a6e0810879c7b84d5bb6a7b0788a2c584d5b80dc98ac62f2d5d5&dn=minecraft-1.14-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "3082e62bece9c5f933ab1c8622e88b12eb0f577b6f0b3bc34ec0c9c75e0e2079": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/3082e62bece9c5f933ab1c8622e88b12eb0f577b6f0b3bc34ec0c9c75e0e2079.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:12203082e62bece9c5f933ab1c8622e88b12eb0f577b6f0b3bc34ec0c9c75e0e2079&dn=minecraft-26.2-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "37bb358ef93e22e745726cfe64b07edbc260f5b7247098ce28ecc0e83d032b5d": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/37bb358ef93e22e745726cfe64b07edbc260f5b7247098ce28ecc0e83d032b5d.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:122037bb358ef93e22e745726cfe64b07edbc260f5b7247098ce28ecc0e83d032b5d&dn=minecraft-1.21-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "3d643310cadd24ecaedd9f664f17aa564e0fcf4fa31d82ca7873d8a876d4f548": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/3d643310cadd24ecaedd9f664f17aa564e0fcf4fa31d82ca7873d8a876d4f548.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:12203d643310cadd24ecaedd9f664f17aa564e0fcf4fa31d82ca7873d8a876d4f548&dn=minecraft-26.4-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "4992a75ba3c67594ff125cd1d45e0133a82dc909c1538beff1edc9bda6bb1112": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/4992a75ba3c67594ff125cd1d45e0133a82dc909c1538beff1edc9bda6bb1112.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:12204992a75ba3c67594ff125cd1d45e0133a82dc909c1538beff1edc9bda6bb1112&dn=minecraft-1.20-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "56f3f6071edbdbc228214565ce77d8a9c87d25b84a285b4fbff438aedbede6d8": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/56f3f6071edbdbc228214565ce77d8a9c87d25b84a285b4fbff438aedbede6d8.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:122056f3f6071edbdbc228214565ce77d8a9c87d25b84a285b4fbff438aedbede6d8&dn=minecraft-1.1-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "5b9e56e6fd000b6de6020311250febdb95f99646ed028901054a7e1c616256ff": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/5b9e56e6fd000b6de6020311250febdb95f99646ed028901054a7e1c616256ff.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:12205b9e56e6fd000b6de6020311250febdb95f99646ed028901054a7e1c616256ff&dn=minecraft-1.13-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "5d4bf4290714e4fdb001e11a0f70c0338cb05fdb52415dc14a0e1d4a703453e7": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/5d4bf4290714e4fdb001e11a0f70c0338cb05fdb52415dc14a0e1d4a703453e7.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:12205d4bf4290714e4fdb001e11a0f70c0338cb05fdb52415dc14a0e1d4a703453e7&dn=minecraft-1.2-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "7738ca82b26d1dc6c2f6442125e08e3d8a9d46d5db0db4585302acb71f87c409": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/7738ca82b26d1dc6c2f6442125e08e3d8a9d46d5db0db4585302acb71f87c409.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:12207738ca82b26d1dc6c2f6442125e08e3d8a9d46d5db0db4585302acb71f87c409&dn=minecraft-1.18-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "8870ab50c2bb323d41d6771bd9a0037c59d18332b6bbcc761ab051f5c6c1f29e": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/8870ab50c2bb323d41d6771bd9a0037c59d18332b6bbcc761ab051f5c6c1f29e.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:12208870ab50c2bb323d41d6771bd9a0037c59d18332b6bbcc761ab051f5c6c1f29e&dn=minecraft-1.6-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "9597b65a025acc80dc174f6bd12ba3f55c5681ff23bca436d9a1157f156b2f79": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/9597b65a025acc80dc174f6bd12ba3f55c5681ff23bca436d9a1157f156b2f79.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:12209597b65a025acc80dc174f6bd12ba3f55c5681ff23bca436d9a1157f156b2f79&dn=minecraft-1.0-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "962650986ce8425c8b84595736bf3c6eaece47b223efe3c64412cd77ddd50fba": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/962650986ce8425c8b84595736bf3c6eaece47b223efe3c64412cd77ddd50fba.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220962650986ce8425c8b84595736bf3c6eaece47b223efe3c64412cd77ddd50fba&dn=minecraft-1.19-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "a27461eff644da40f5220c15d629d7ce1004b660069c37b97e8be1bc6cc4b09c": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/a27461eff644da40f5220c15d629d7ce1004b660069c37b97e8be1bc6cc4b09c.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220a27461eff644da40f5220c15d629d7ce1004b660069c37b97e8be1bc6cc4b09c&dn=minecraft-1.15-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "a30cc82d1f276529950d28e755405901b37b2299eb3747058348778cfa9258b4": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/a30cc82d1f276529950d28e755405901b37b2299eb3747058348778cfa9258b4.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220a30cc82d1f276529950d28e755405901b37b2299eb3747058348778cfa9258b4&dn=minecraft-26.3-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "a660e6b32e7acd90e9db91c22cb79a5a4b55e7f81686b974528f4e31edc7adf2": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/a660e6b32e7acd90e9db91c22cb79a5a4b55e7f81686b974528f4e31edc7adf2.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220a660e6b32e7acd90e9db91c22cb79a5a4b55e7f81686b974528f4e31edc7adf2&dn=minecraft-1.7-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "a828f93f53eeb1858c72b4daef51f2d39b243522635efd3fb3cba14fcfc72c8d": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/a828f93f53eeb1858c72b4daef51f2d39b243522635efd3fb3cba14fcfc72c8d.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220a828f93f53eeb1858c72b4daef51f2d39b243522635efd3fb3cba14fcfc72c8d&dn=minecraft-1.5-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "ac21bb0b7a8444b762078644b614f3dd67c32d5b5a3d0d6d21791d04d9042958": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/ac21bb0b7a8444b762078644b614f3dd67c32d5b5a3d0d6d21791d04d9042958.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220ac21bb0b7a8444b762078644b614f3dd67c32d5b5a3d0d6d21791d04d9042958&dn=minecraft-1.3-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "ac59ace2b92f055ff6430555f1893632d9d92e9142997bab1fcab9184adb4aa6": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/ac59ace2b92f055ff6430555f1893632d9d92e9142997bab1fcab9184adb4aa6.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220ac59ace2b92f055ff6430555f1893632d9d92e9142997bab1fcab9184adb4aa6&dn=minecraft-1.11-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "c34f7d35481da25c23fc3e43c733c47b82fa35a4769510271e97eab85f2e48f5": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/c34f7d35481da25c23fc3e43c733c47b82fa35a4769510271e97eab85f2e48f5.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220c34f7d35481da25c23fc3e43c733c47b82fa35a4769510271e97eab85f2e48f5&dn=minecraft-26.1-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "c8d8d34f1aaa0a8c66b41fcf7daa6129ca5d2a76783a2cadda3cd4ac4db48d29": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/c8d8d34f1aaa0a8c66b41fcf7daa6129ca5d2a76783a2cadda3cd4ac4db48d29.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220c8d8d34f1aaa0a8c66b41fcf7daa6129ca5d2a76783a2cadda3cd4ac4db48d29&dn=minecraft-1.12-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "da40905e85c2597ca5f5d66ccac94cb031e00f186c3631632b7cdfea140ed685": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/da40905e85c2597ca5f5d66ccac94cb031e00f186c3631632b7cdfea140ed685.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220da40905e85c2597ca5f5d66ccac94cb031e00f186c3631632b7cdfea140ed685&dn=minecraft-1.17-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "e3428c0ad4431dbcea8f81a78f6a71f4dbe4c5eb31cca61ed8be7bee640732ad": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/e3428c0ad4431dbcea8f81a78f6a71f4dbe4c5eb31cca61ed8be7bee640732ad.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220e3428c0ad4431dbcea8f81a78f6a71f4dbe4c5eb31cca61ed8be7bee640732ad&dn=minecraft-1.16-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "e8b4a79c67c86fde74b42bb491ee543bffb94a337bceb66163b53568e9850664": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/e8b4a79c67c86fde74b42bb491ee543bffb94a337bceb66163b53568e9850664.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220e8b4a79c67c86fde74b42bb491ee543bffb94a337bceb66163b53568e9850664&dn=minecraft-1.8-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "edfd3de7be58c47edd2ac576adda6e8e6640e66a148435e78f048fba18527593": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/edfd3de7be58c47edd2ac576adda6e8e6640e66a148435e78f048fba18527593.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220edfd3de7be58c47edd2ac576adda6e8e6640e66a148435e78f048fba18527593&dn=minecraft-1.9-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      },
+      "f44308c50f6def1dcd71ee89ae19ec51470d660fb610b7f2d320a62c55678569": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/torrents/f44308c50f6def1dcd71ee89ae19ec51470d660fb610b7f2d320a62c55678569.torrent"
+          ],
+          "magnetic": "magnet:?xt=urn:btmh:1220f44308c50f6def1dcd71ee89ae19ec51470d660fb610b7f2d320a62c55678569&dn=minecraft-1.4-full&tr=http%3A%2F%2Ftracker.23794.top%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F211.75.210.221%3A6969%2Fannounce&tr=http%3A%2F%2F207.241.226.111%3A6969%2Fannounce&tr=http%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce"
+        }
+      }
+    },
+    "direct_file": {
+      "00e173890ef544284487da0af0dd13559699bf1c960e082d5a9becc09ba7e269": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/nsci/00e173890ef544284487da0af0dd13559699bf1c960e082d5a9becc09ba7e269.json"
+          ]
+        }
+      },
+      "c0109981c28bc3dca2790ebd751521c88d773b998c581f1288fe9ecb1cc093c5": {
+        "delivery": {
+          "url": [
+            "https://compass.nodest.one/assets/files/c0109981c28bc3dca2790ebd751521c88d773b998c581f1288fe9ecb1cc093c5"
+          ]
+        }
+      }
+    }
+  }
+}
