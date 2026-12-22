@@ -259,7 +259,7 @@ export async function runCli(argv, io = {}) {
     }
 
     if (command === "list") {
-      const result = run(buildListSql(), runOpts);
+      const result = run(buildListSql(), { ...runOpts, command: true });
       if (!result.ok) {
         err(`error: could not list machines: ${detailOf(result)}`);
         return 1;
@@ -291,7 +291,7 @@ export async function runCli(argv, io = {}) {
         out(`Revoked machine "${name}" (revoked_at=${nowIso}, enabled=0). Its token no longer authenticates.`);
         return 0;
       }
-      const check = run(buildFindMachineSql(name), runOpts);
+      const check = run(buildFindMachineSql(name), { ...runOpts, command: true });
       const rows = check.ok ? extractD1Rows(check.parsed) : null;
       const row = rows && rows[0];
       if (row) {
@@ -315,7 +315,7 @@ export async function runCli(argv, io = {}) {
       }
       const changes = extractD1Changes(result.parsed);
       if (changes === 0) {
-        const check = run(buildFindMachineSql(name), runOpts);
+        const check = run(buildFindMachineSql(name), { ...runOpts, command: true });
         const rows = check.ok ? extractD1Rows(check.parsed) : null;
         if (!(rows && rows[0])) {
           err(`error: machine "${name}" was not found in ${mode} database ${database}`);
@@ -350,7 +350,7 @@ export async function runCli(argv, io = {}) {
         return 1;
       }
       const changes = extractD1Changes(result.parsed);
-      const stateResult = run(buildRevisionStateSql(namespace), runOpts);
+      const stateResult = run(buildRevisionStateSql(namespace), { ...runOpts, command: true });
       const stateRows = stateResult.ok ? extractD1Rows(stateResult.parsed) : null;
       const row = stateRows ? stateRows[0] : null;
       const cleared =

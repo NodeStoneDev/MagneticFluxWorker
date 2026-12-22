@@ -149,10 +149,31 @@ export async function runCli(argv, io = {}) {
         err(`error: machine "${name}" was not found in ${mode} database ${database}`);
         return 1;
       }
-      const version = Number(row.config_version);
+      let version = Number(row.config_version);
       if (!Number.isFinite(version)) {
-        err("error: could not read config_version from the D1 response");
-        return 1;
+        // wrangler's --file import mode (used for large configs) reports only a summary
+        // instead of RETURNING rows. The UPDATE itself has already succeeded, so re-read
+        // the version with a small --command SELECT.
+        const check = run(buildShowConfigSql(name), { ...runOpts, command: true });
+        if (!check.ok) {
+          err(`error: could not read config_version from the D1 response: ${detailOf(check)}`);
+          return 1;
+        }
+        const checkRows = extractD1Rows(check.parsed);
+        if (checkRows === null) {
+          err("error: could not parse JSON output from wrangler d1 execute");
+          return 1;
+        }
+        const checkRow = checkRows[0];
+        if (!checkRow) {
+          err(`error: machine "${name}" was not found in ${mode} database ${database}`);
+          return 1;
+        }
+        version = Number(checkRow.config_version);
+        if (!Number.isFinite(version)) {
+          err("error: could not read config_version from the D1 response");
+          return 1;
+        }
       }
       out(`Updated config for machine "${name}" (${mode} database ${database})`);
       out(`  configVersion: ${version}`);
@@ -163,7 +184,7 @@ export async function runCli(argv, io = {}) {
     if (command === "show") {
       if (!flags.name) throw new UsageError("show requires --name");
       const name = validateMachineName(flags.name);
-      const result = run(buildShowConfigSql(name), runOpts);
+      const result = run(buildShowConfigSql(name), { ...runOpts, command: true });
       if (!result.ok) {
         err(`error: could not read config for machine "${name}": ${detailOf(result)}`);
         return 1;

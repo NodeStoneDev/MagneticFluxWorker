@@ -372,7 +372,7 @@ export async function runCli(argv, io = {}) {
     }
 
     if (command === "list") {
-      const result = run(buildCredentialListSql(), runOpts);
+      const result = run(buildCredentialListSql(), { ...runOpts, command: true });
       if (!result.ok) {
         err(`error: could not list bucket credentials: ${detailOf(result)}`);
         return 1;

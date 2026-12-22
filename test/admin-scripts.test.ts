@@ -943,7 +943,12 @@ describe("scripts/credentials.mjs runCli list and delete", () => {
     for (const ciphertext of ciphertexts) expect(text).not.toContain(ciphertext);
     expect(calls[0]!.sql).not.toContain("_enc");
     expect(calls[0]!.sql).toBe(buildCredentialListSql());
-    expect(calls[0]!.opts).toEqual({ mode: "local", database: DEFAULT_DATABASE, cwd: "/repo" });
+    expect(calls[0]!.opts).toEqual({
+      mode: "local",
+      database: DEFAULT_DATABASE,
+      cwd: "/repo",
+      command: true,
+    });
   });
 
   it("list handles empty results, D1 failures and unparsable output", async () => {
