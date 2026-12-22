@@ -35,7 +35,7 @@ R2_BINDINGS = '{"asxz-r2":{"binding":"MANIFESTS","prefix":""}}'
 [[d1_databases]]
 binding = "DB"
 database_name = "magneticflux-control"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "f117c0d3-fbde-40c6-8387-3a4811e28ff0"
 migrations_dir = "migrations"
 
 # R2 bucket holding the published NSCL pointers and their signatures:
