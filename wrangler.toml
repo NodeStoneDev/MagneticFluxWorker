@@ -3,6 +3,8 @@
 # Secrets (set with `wrangler secret put`, never committed):
 #   MINISIGN_PRIVATE_KEY  base64 of the 158-byte unencrypted Minisign secret key
 #                         (the single base64 payload line of minisign.key).
+#   CREDENTIAL_ENCRYPTION_KEY  base64 of 32 random bytes, AES-256-GCM key for the
+#                         S3 credentials stored in D1 (see scripts/credentials.mjs).
 #
 # The D1 database must exist before deploy; replace database_id with the value
 # printed by `wrangler d1 create magneticflux-control`.
@@ -10,6 +12,10 @@
 # On /v1/locks/complete the Worker writes ONLY the final pointer objects to the
 # R2 bucket below (latest.json + its .minisig). Immutable objects (.torrent,
 # assets/nsci/*, assets/files/*) are uploaded directly by the provider.
+#
+# GET /v1/provider/bootstrap returns the provider's effective config (from
+# machines.config_json + overrides) and decrypted bucket credentials; operators
+# manage both with scripts/config.mjs and scripts/credentials.mjs.
 
 name = "magneticflux-control"
 main = "src/index.ts"
@@ -29,6 +35,7 @@ MAX_CLOCK_SKEW_SECONDS = "900"
 ALLOWED_PROTOCOLS = "v010,v011"
 MAX_ITEMS = "16"
 MAX_NSCL_BYTES = "8388608"
+BOOTSTRAP_REFRESH_SECONDS = "86400"
 # Maps machine bucket names -> { R2 binding name, optional key prefix }.
 R2_BINDINGS = '{"asxz-r2":{"binding":"MANIFESTS","prefix":""}}'
 

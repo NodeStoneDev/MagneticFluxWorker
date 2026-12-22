@@ -3,6 +3,7 @@ import { ConfigError, readConfig } from "./config";
 import { ApiError, errorBody } from "./errors";
 import { handleComplete } from "./handlers/complete";
 import { handleAcquire, handleHeartbeat, handleRelease } from "./handlers/locks";
+import { handleProviderBootstrap } from "./handlers/provider_bootstrap";
 import { handleSign } from "./handlers/sign";
 import { handleStatus } from "./handlers/status";
 import { apiErrorResponse, jsonResponse } from "./http";
@@ -19,6 +20,7 @@ const ROUTES: Readonly<Record<string, Partial<Record<Method, Handler>>>> = {
   "/v1/locks/release": { POST: handleRelease },
   "/v1/locks/complete": { POST: handleComplete },
   "/v1/sign": { POST: handleSign },
+  "/v1/provider/bootstrap": { GET: handleProviderBootstrap },
 };
 
 function normalizePath(pathname: string): string {

@@ -108,6 +108,10 @@ export class FakeR2 implements R2BucketLike {
 
 export const DEFAULT_R2_BINDINGS = JSON.stringify({ "asxz-r2": { binding: "MANIFESTS", prefix: "" } });
 
+/** Fixed 32-byte test key (0x01..0x20), base64; never used outside tests. */
+export const TEST_CREDENTIAL_ENCRYPTION_KEY_BYTES = Uint8Array.from({ length: 32 }, (_, index) => index + 1);
+export const TEST_CREDENTIAL_ENCRYPTION_KEY = Buffer.from(TEST_CREDENTIAL_ENCRYPTION_KEY_BYTES).toString("base64");
+
 export interface MakeEnvOptions {
   r2Bindings?: string;
   allowedProtocols?: string;
@@ -116,6 +120,9 @@ export interface MakeEnvOptions {
   leaseTtlSeconds?: string;
   heartbeatIntervalSeconds?: string;
   maxClockSkewSeconds?: string;
+  /** undefined => TEST_CREDENTIAL_ENCRYPTION_KEY; "" passes an empty secret through. */
+  credentialEncryptionKey?: string;
+  bootstrapRefreshSeconds?: string;
   /** undefined => TEST_KEY.privateKeyB64; "" passes an empty secret through. */
   privateKey?: string;
   publicKey?: string;
@@ -144,6 +151,11 @@ export function makeEnv(db: SqliteD1, options: MakeEnvOptions = {}): TestEnv {
     ALLOWED_PROTOCOLS: options.allowedProtocols ?? "v010,v011",
     MAX_ITEMS: options.maxItems ?? "16",
     MAX_NSCL_BYTES: options.maxNsclBytes ?? "8388608",
+    BOOTSTRAP_REFRESH_SECONDS: options.bootstrapRefreshSeconds ?? "86400",
+    CREDENTIAL_ENCRYPTION_KEY:
+      options.credentialEncryptionKey === undefined
+        ? TEST_CREDENTIAL_ENCRYPTION_KEY
+        : options.credentialEncryptionKey,
   };
   if (options.attachR2 !== false) env.MANIFESTS = r2;
   if (options.extraBindings) Object.assign(env, options.extraBindings);

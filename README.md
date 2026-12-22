@@ -1,6 +1,6 @@
 # MagneticFlux Worker
 
-Cloudflare Worker 控制面，负责 MagneticFlux（NSCL）发布流程中的**修订协调、租约互斥、最小签名（Minisign）与最终指针发布**。
+Cloudflare Worker 控制面，负责 MagneticFlux（NSCL）发布流程中的**修订协调、租约互斥、最小签名（Minisign）、最终指针发布与 provider 自举配置**。
 
 核心职责：
 
@@ -8,6 +8,7 @@ Cloudflare Worker 控制面，负责 MagneticFlux（NSCL）发布流程中的**�
 - `acquire` 原子地分配修订号并授予租约，`heartbeat` / `release` 维护租约；
 - `sign` 对 provider 提交的精确 NSCL 字节签名，返回 4 行 `.minisig`（不重排、不重新序列化 JSON）；
 - `complete` 校验提交的 manifests 与签名，然后由 **Worker 自己** 把最终指针对象（`latest.json` 与对应的 `.minisig`）写入 R2，并在同一个 D1 batch 中推进 `published_revision`、清除发布占用（publish claim）并删除租约。
+- `GET /v1/provider/bootstrap` 用机器 Bearer token 返回该 provider 的生效配置与解密后的 S3 凭据，provider 不再需要本地保存配置文件或 S3 密钥。
 
 不可变对象（`.torrent`、`assets/nsci/*`、`assets/files/*` 等）由 provider 直接上传到 R2，**不经过本 Worker**；Worker 只写最终指针对象，也从不读取 R2 对象。
 
@@ -16,20 +17,25 @@ Cloudflare Worker 控制面，负责 MagneticFlux（NSCL）发布流程中的**�
 ```text
 wrangler.toml               Worker 名称、路由、D1/R2 绑定、vars
 migrations/0001_init.sql    初始 D1 结构（machines / revisions / leases / signature_log）
+migrations/0002_provider_bootstrap.sql  机器配置列（config_json / config_version）与 bucket_credentials 表
 src/index.ts                路由、认证、配置解析与错误封装
 src/auth.ts                 Bearer 认证、SHA-256 token 哈希、revisions 读取
 src/config.ts               env 变量解析（含 R2_BINDINGS 校验）
+src/credentials.ts          S3 凭据 AES-256-GCM 加解密（WebCrypto）
+src/provider_bootstrap.ts   provider 生效配置构建（派生覆盖）与 stateVersion
 src/minisign.ts             Minisign 密钥解析、签名、验签（tweetnacl + blakejs）
 src/nscl.ts                 NSCL JSON 解析与字段/时钟校验
 src/publish.ts              publish claim 辅助、最终指针 key 规则
 src/time.ts                 严格 RFC3339 解析、ISO 时间格式化
 src/base64.ts / hex.ts      严格 base64、字节/UTF-8 工具
 src/http.ts / errors.ts     请求体校验、响应与错误信封
-src/handlers/               status / locks(acquire, heartbeat, release) / sign / complete
+src/handlers/               status / locks(acquire, heartbeat, release) / sign / complete / provider_bootstrap
 src/types.ts                D1 / R2 绑定与数据行的最小结构化类型
 scripts/machine.mjs         机器管理 CLI：create / list / revoke / set-force / reset-claim
+scripts/config.mjs          机器 provider 配置管理 CLI：set / show
+scripts/credentials.mjs     机器 bucket S3 凭据管理 CLI：set / list / delete
 scripts/bootstrap.mjs       从线上 compass 清单引导 revisions 水位（只增不减）
-scripts/d1.mjs              两个脚本共用的 wrangler d1 execute 包装与输出解析
+scripts/d1.mjs              各脚本共用的 wrangler d1 execute 包装与输出解析
 test/                       vitest 测试（node:sqlite 作为 D1 的本地替身）
 ```
 
@@ -173,9 +179,63 @@ node scripts/machine.mjs create --name worker-cn-s2 \
 
 `create` 打印 id、generatedBy、namespace、buckets、canForce 以及**只显示一次的 token**（格式 `mf_<base64url>`；D1 中只保存其 SHA-256 十六进制摘要）。请立即把 token 存入 provider 的密钥管理/环境变量，不要写进仓库或聊天记录。
 
+### 8. 配置 provider 自举（config 与 S3 凭据）
+
+provider 只需要机器 token，即可通过 `GET /v1/provider/bootstrap` 获取生效配置与 S3 凭据。运维侧需要准备两类数据：
+
+**a. 凭据加密密钥**（Worker secret）：
+
+```bash
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
+npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY
+```
+
+把生成的 32 字节随机数的 base64 粘贴到 secret。该密钥用于 AES-256-GCM 加密 D1 中的 S3 凭据；更换密钥后旧密文将无法解密，必须用新密钥对所有 bucket 重新执行 `credentials.mjs set`。`BOOTSTRAP_REFRESH_SECONDS`（默认 `86400`）控制响应中的 `refreshAfterSeconds`，可在 `wrangler.toml` 的 `[vars]` 覆盖。
+
+**b. 机器配置**：写一个 JSON 文件（至少包含 `buckets` 数组，每个启用 bucket 必须有 `name`，可选 `type: "s3"`、`enabled`；`server` / `protocols` / `control_plane` 可选），然后写入 D1：
+
+```json
+{
+  "buckets": [
+    { "name": "asxz-r2", "type": "s3", "enabled": true },
+    { "name": "old-bucket", "type": "s3", "enabled": false }
+  ],
+  "control_plane": { "request_timeout": "2m" }
+}
+```
+
+```bash
+node scripts/config.mjs set --name worker-cn-s2 --file config.json --remote
+node scripts/config.mjs show --name worker-cn-s2 --remote
+```
+
+规则与覆盖：
+
+- `buckets` 中每个 `name` 不可重复；机器的每个 bucket（`machines.buckets`）必须恰好有一条启用且 `type` 为 `"s3"` 的记录；可以保留额外的 **disabled** bucket（`enabled: false`）但不允许启用机器记录之外的 bucket；
+- Worker 在返回前**强制覆盖**：`server.worker_id = machine.generated_by`、`server.namespace = machine.namespace`、`protocols.enabled = ALLOWED_PROTOCOLS`（保持配置顺序）、`control_plane = { enabled: true, url: <本次请求的 origin>, token_env: "MAGNETICFLUX_TOKEN", public_key: MINISIGN_PUBLIC_KEY, request_timeout: <存储值或 "2m"> }`；
+- 配置中不应包含任何 S3 密钥；凭据单独返回，不会注入 `config`。
+
+**c. bucket S3 凭据**：通过**环境变量**提供密钥值（不要放在命令行参数里），脚本负责加密并写入 D1：
+
+```bash
+S3_ACCESS_KEY='<r2 access key id>' S3_SECRET_KEY='<r2 secret access key>' \
+node scripts/credentials.mjs set \
+  --name asxz-r2 \
+  --endpoint https://ACCOUNT_ID.r2.cloudflarestorage.com \
+  --bucket ncs \
+  --region auto \
+  --prefix '' \
+  --force-path-style true --remote
+```
+
+- 默认读取 `S3_ACCESS_KEY` / `S3_SECRET_KEY`，可用 `--access-key-env <名称>`、`--secret-key-env <名称>` 改为其他环境变量名；
+- 加密依赖环境变量 `CREDENTIAL_ENCRYPTION_KEY`（与 Worker secret 相同的 32 字节 base64 密钥）；密文格式为 nonce(12) ‖ ciphertext ‖ tag(16) 的 base64，AAD 为 `magneticflux:s3:<bucket>:<field>`（字段为 `access_key` / `secret_key`），与 Worker 的 WebCrypto 实现互通；
+- `--endpoint` 必须是 `http://` 或 `https://` URL 且不能内嵌用户名/口令；`--region` 默认 `auto`；`--prefix` 默认空（上限 1024 字符、不能含控制字符）；`--force-path-style` 默认 `true`（也接受 `1/0`）；
+- 后续维护：`node scripts/credentials.mjs list` 只显示元数据（不查询密文列、不显示明文）；轮换凭据重复执行 `set` 即可；`node scripts/credentials.mjs delete --name <bucket>` 删除。
+
 ## 运维脚本
 
-两个脚本都支持 `--local`（默认 `--remote`）、`--database <name>`（默认 `magneticflux-control`）、`--help`。脚本通过临时 SQL 文件调用 `wrangler d1 execute --json --yes`，并解析 wrangler 的 JSON 输出（容忍横幅/日志行、ANSI 颜色、`result` 包装与多个结果组）。
+所有脚本都支持 `--local`（默认 `--remote`）、`--database <name>`（默认 `magneticflux-control`）、`--help`。脚本通过临时 SQL 文件调用 `wrangler d1 execute --json --yes`，并解析 wrangler 的 JSON 输出（容忍横幅/日志行、ANSI 颜色、`result` 包装与多个结果组）。
 
 ### scripts/machine.mjs
 
@@ -221,16 +281,45 @@ node scripts/machine.mjs reset-claim --namespace <ns> --lease-id <leaseId> --con
 
 `reset-claim` 不会降低 `highest_signed_revision`，所以后续修订号不会被重复使用到已签名的历史修订上。
 
+### scripts/config.mjs
+
+```bash
+node scripts/config.mjs set --name <machine> --file <path> [--local|--remote]
+node scripts/config.mjs show --name <machine> [--local|--remote]
+```
+
+- `set`：读取 JSON 文件（必须是一个 JSON 对象，规范化后**紧凑**存储；上限 262144 字节，空文件/非法 JSON/数组都会以退出码 2 拒绝）；执行 `UPDATE machines SET config_json = ..., config_version = config_version + 1 ... RETURNING config_version`，成功后打印新的 `configVersion` 与字节数；`--file` 为相对路径时按**仓库根目录**解析（不是当前目录）；机器不存在时退出码 1；
+- `show`：打印 `configVersion` 与格式化后的配置（`config: not set` 表示尚未配置）；存库 JSON 损坏时退出码 1；
+- 配置从不包含 S3 凭据，输出不会泄露密钥；该命令只改写 `machines` 行的配置列，不影响 token、namespace、buckets 等身份字段（修改 `machines.buckets` 需通过 D1 运维操作，并同步更新 `config.buckets`）。
+
+### scripts/credentials.mjs
+
+```bash
+node scripts/credentials.mjs set --name <bucket> --endpoint <url> --bucket <s3-bucket> \
+  [--region auto] [--prefix ''] [--force-path-style true|false] \
+  [--access-key-env S3_ACCESS_KEY] [--secret-key-env S3_SECRET_KEY] [--local|--remote]
+node scripts/credentials.mjs list [--local|--remote]
+node scripts/credentials.mjs delete --name <bucket> [--local|--remote]
+```
+
+- 桶名（`--name`）必须匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`；`--bucket` 为 S3 桶名；`--endpoint` / `--region` / `--prefix` / `--force-path-style` 的校验规则见上文第 8 节；
+- `set` 从环境变量读取明文密钥（默认 `S3_ACCESS_KEY` / `S3_SECRET_KEY`，也可通过 `--access-key-env` / `--secret-key-env` 指定变量名），使用 `CREDENTIAL_ENCRYPTION_KEY` 做 AES-256-GCM 加密后 `INSERT ... ON CONFLICT(bucket_name) DO UPDATE`；缺失或纯空白的环境变量会以退出码 2 拒绝并指明变量名；执行失败时错误信息不包含明文或密文；
+- 成功后只打印元数据（endpoint、region、s3Bucket、prefix、forcePathStyle、updatedAt），并提示密钥已加密存储、不会显示；**明文密钥只存在于进程环境变量与内存中，不经过命令行参数、不出现在 SQL 或输出里**；
+- `list` 仅查询元数据列（不查询 `access_key_enc` / `secret_key_enc`），空表时提示无记录；
+- `delete` 删除指定 bucket 的整行（返回 `changes = 0` 时退出码 1 并提示未找到）；
+- 与 Worker 共享相同的加密格式与 AAD 规则，脚本写入的密文可直接被 `GET /v1/provider/bootstrap` 解密；反之 Worker 测试产生的密文也已用脚本实现往返验证。
+
 ## 数据模型
 
-迁移见 `migrations/0001_init.sql`：
+迁移见 `migrations/0001_init.sql` 与 `migrations/0002_provider_bootstrap.sql`：
 
 | 表 | 说明 |
 | --- | --- |
-| `machines` | 机器记录：`id`、唯一 `name`、`token_hash`（唯一，SHA-256 hex）、唯一 `generated_by`、`namespace`、`buckets`（JSON 数组字符串）、`can_force`、`enabled`、`created_at`、`revoked_at` |
+| `machines` | 机器记录：`id`、唯一 `name`、`token_hash`（唯一，SHA-256 hex）、唯一 `generated_by`、`namespace`、`buckets`（JSON 数组字符串）、`can_force`、`enabled`、`created_at`、`revoked_at`，以及 provider 自举配置 `config_json`（TEXT，可为 NULL）、`config_version`（整数，默认 0） |
 | `revisions` | 每个 namespace 一行：`published_revision`、`highest_signed_revision`、`last_trigger_digest`、`last_published_at`、`last_published_by`，以及发布占用列 `publish_claim_lease_id` / `publish_claim_revision` / `publish_claim_at` |
 | `leases` | 每个 namespace 至多一个租约：`lease_id`（UUID，唯一）、`machine_id`、`revision`、`trigger_digest`、`force`、`acquired_at`、`heartbeat_at`、`expires_at` |
 | `signature_log` | 签名审计：`signed_at`、`machine_id`、`generated_by`、`namespace`、`revision`、`generate_date`、`lease_id`、`bucket`、`protocol`、`nscl_sha256`、`success` |
+| `bucket_credentials` | 每个 bucket 一行（主键 `bucket_name`）：`endpoint`、`region`、`s3_bucket`、`prefix`、`force_path_style`（0/1）、`access_key_enc`、`secret_key_enc`（AES-256-GCM 密文 base64）、`updated_at` |
 
 时间约定：
 
@@ -278,6 +367,55 @@ Authorization: Bearer <machine token>
 ### GET /healthz
 
 响应 `200 {"status":"ok"}`，不访问 D1、不校验配置。
+
+### GET /v1/provider/bootstrap
+
+无需请求体或查询参数。成功 `200`（响应头 `Cache-Control: no-store`）：
+
+```json
+{
+  "name": "worker-cn-s2",
+  "generatedBy": "ncs-magneticflux-worker-cn-s2",
+  "namespace": "minecraft",
+  "buckets": ["asxz-r2"],
+  "configVersion": 3,
+  "stateVersion": "<64 lowercase hex>",
+  "refreshAfterSeconds": 86400,
+  "config": {
+    "buckets": [{ "name": "asxz-r2", "type": "s3", "enabled": true }],
+    "server": { "worker_id": "ncs-magneticflux-worker-cn-s2", "namespace": "minecraft" },
+    "protocols": { "enabled": ["v010", "v011"] },
+    "control_plane": {
+      "enabled": true,
+      "url": "https://flux.nodest.one",
+      "token_env": "MAGNETICFLUX_TOKEN",
+      "public_key": "RWSDsxUzF3dwx5sVM6sxlIE1S2HzTJtaOtEOSKQiX6ArWc7u3hcDcaTk",
+      "request_timeout": "2m"
+    }
+  },
+  "credentials": {
+    "asxz-r2": {
+      "endpoint": "https://ACCOUNT_ID.r2.cloudflarestorage.com",
+      "region": "auto",
+      "bucket": "ncs",
+      "prefix": "",
+      "force_path_style": true,
+      "access_key": "<plaintext>",
+      "secret_key": "<plaintext>"
+    }
+  }
+}
+```
+
+- `config` 是 `machines.config_json` 应用派生覆盖后的**生效配置**（规则见“首次部署与初始化”第 8 节）：`buckets` 校验并规范化（机器 bucket 的缺失/空 `type` 归一为 `"s3"`），`server.worker_id`/`server.namespace` 以机器记录为准并保留 `server` 中的其他字段，`protocols.enabled` 恒等于 `ALLOWED_PROTOCOLS`（顺序保持），`control_plane` 总是重写为 `{enabled:true, url:<本次请求 origin>, token_env:"MAGNETICFLUX_TOKEN", public_key:<MINISIGN_PUBLIC_KEY>, request_timeout:<存储值或 "2m">}`（`request_timeout` 必须为非空字符串）；
+- `credentials` 按机器 `buckets` 的顺序为每个 bucket 返回一项，键为 bucket 别名；其中 `bucket` 是 S3 桶名、`prefix` 为字符串（可为空）、`force_path_style` 为布尔值；明文密钥只出现在本成功响应中，错误响应、日志和其他接口都不会输出明文或密文；
+- `stateVersion` 是覆盖 `config_version`、原始 `config_json`、机器身份（generatedBy/namespace/buckets）、生效配置、以及每个相关 bucket 的凭据行（元数据与密文）的 SHA-256 hex；相同状态结果稳定，配置/版本/凭据变化时随之变化，provider 可用它判断是否需要重新加载；
+- `refreshAfterSeconds` 来自 `BOOTSTRAP_REFRESH_SECONDS`（默认 `86400`）；
+- 认证与其他路由相同（缺失/无效 token、已撤销或禁用的机器统一 `401 unauthorized`）。**不返回部分数据**，错误检查顺序：
+  1. 机器没有 `config_json` → `409 config_not_set`；
+  2. 配置不是合法 JSON 或不符合结构（`buckets` 缺失/非数组/重复/缺少机器 bucket/条目被禁用或 `type` 不是 `"s3"`/启用了机器外 bucket/`server` 等字段类型错误等）→ `500 invalid_stored_config`（`message` 说明具体原因）；
+  3. 机器某个 bucket 缺少凭据行 → `409 credentials_missing`（`details: { buckets: [...] }`，按机器顺序去重）；
+  4. `CREDENTIAL_ENCRYPTION_KEY` 缺失/非法，或任一所选密文无法解密（密钥不匹配、篡改、AAD 不符、格式错误）→ `500 credentials_unavailable`，统一为通用消息（不区分具体原因）。
 
 ### GET /v1/status
 
@@ -584,6 +722,8 @@ Authorization: Bearer <machine token>
 | `MAX_ITEMS` | `16` | 单次 `sign` 的最大 items 数 |
 | `MAX_NSCL_BYTES` | `8388608` | 单个 NSCL 字节上限（解码后） |
 | `R2_BINDINGS` | 无（空对象） | JSON：bucket 名 → `{binding, prefix?}`；合法性与绑定解析见上文 |
+| `BOOTSTRAP_REFRESH_SECONDS` | `86400` | `GET /v1/provider/bootstrap` 响应中的 `refreshAfterSeconds`（秒），正整数 |
+| `CREDENTIAL_ENCRYPTION_KEY`（secret） | 无 | base64 的 32 字节 AES-256-GCM 密钥，用于加密/解密 D1 中的 S3 凭据；缺失或非法时 bootstrap 返回 `500 credentials_unavailable` |
 
 配置变量在**每次请求**（认证之后）解析；非法配置返回 `500 invalid_configuration` 并记录到 Worker 日志。正整数变量必须匹配 `^[0-9]+$` 且 > 0（空字符串视为未设置）。
 
@@ -606,13 +746,15 @@ Worker 只写最终指针对象：
 - token 为 `mf_` + 32 随机字节的 base64url；D1 只保存 SHA-256 hex；`create` 只显示一次；`revoke` 后立刻失效；
 - 所有错误响应不包含 token、私钥、seed 或校验和内容；签名密钥错误统一为通用 `signing_unavailable`；
 - 严格输入校验：base64 严格模式、单行注释字段、`generatedBy`/`namespace`/`filetype`/`revision` 与机器/租约绑定、NSCL 大小上限、严格 RFC3339；
+- S3 凭据仅以 AES-256-GCM 密文（nonce(12) ‖ ciphertext ‖ tag(16) 的 base64）存储于 `bucket_credentials`，AAD 为 `magneticflux:s3:<bucket>:<field>`，与 bucket 别名和字段名绑定；明文只在 `GET /v1/provider/bootstrap` 的 `200` 响应中返回，且该响应带 `Cache-Control: no-store`；日志只记录 bucket 别名，不记录明文、密文或密钥；
+- `GET /v1/provider/bootstrap` 不泄露部分状态：配置/结构/凭据任一环节异常都返回统一错误信封，不回显任何密钥材料；`credentials_unavailable` 对密钥缺失、密钥错误、密文篡改与 AAD 不符使用同一消息；
 - 并发安全依赖单条 SQL 的 `WHERE` 守卫与 D1 串行化语义：`acquire` 的 `ON CONFLICT ... WHERE`、`complete` 的 claim 与 commit `UPDATE` 均在 SQL 内重新检查 `published_revision`、claim 与租约状态；
 - `complete` 的 D1 提交与租约删除在同一个 batch 中原子执行；R2 写入在 D1 提交之前，任何 R2 失败都不推进 D1 水位并保留 claim 供运维恢复；
 - 测试覆盖了竞态/故障注入：并发 acquire、并发 complete、提交前 claim 被清除/替换/发布被推进、R2 put 失败、签名写入 batch 失败回滚、租约在 R2 写入期间过期、复用修订号的重新签名要求等。
 
 ## 测试覆盖
 
-`npm test` 当前 7 个测试文件、269 个用例：
+`npm test` 当前 9 个测试文件、348 个用例：
 
 | 文件 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -620,9 +762,11 @@ Worker 只写最终指针对象：
 | `test/locks.test.ts` | 43 | acquire 全路径（校验、幂等、去重、stale、force、lock_held、claim、复用修订、并发）、heartbeat、release |
 | `test/sign.test.ts` | 29 | 签名成功路径、字节精确性、日期归一化、字段/NSCL/时钟校验、claim/租约/回滚/密钥失败 |
 | `test/complete.test.ts` | 33 | 指针发布、幂等、覆盖校验、minisig/NSCL 校验、签名守卫、R2 配置与失败、claim 并发与恢复、提交守卫 |
-| `test/minisign.test.ts` | 110 | 私钥/公钥解析、缓存、注释/签名/验签、RFC3339、配置/R2_BINDINGS、pointer key、base64/hex |
+| `test/minisign.test.ts` | 114 | 私钥/公钥解析、缓存、注释/签名/验签、RFC3339、配置/R2_BINDINGS/BOOTSTRAP_REFRESH_SECONDS、pointer key、base64/hex |
 | `test/vector.test.ts` | 6 | 生产 compass v011 样例验签 + 独立实现固定签名向量（跨实现交叉验证） |
 | `test/scripts.test.ts` | 29 | d1 包装输出解析、SQL 构造与对真实迁移的执行、machine/bootstrap/reset-claim CLI 全路径 |
+| `test/provider-bootstrap.test.ts` | 49 | bootstrap 成功路径、派生覆盖与规范化、stateVersion 稳定性、配置错误（21 种非法结构）、auth/路由/方法、密钥与解密失败、WebCrypto 加解密单元测试 |
+| `test/admin-scripts.test.ts` | 26 | config/credentials 辅助校验、SQL 转义与对真实迁移的执行、常量时间和随机 nonce 的加解密、Node↔Worker 互通、set/show/list/delete 全路径、明文不泄露 |
 
 说明：D1 的本地替身实现了 `prepare/bind/first/all/run/batch`，`batch` 使用 `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` 模拟 D1 的串行事务语义；测试中的 `D1Hooks` 可在语句前后注入竞态或故障（例如在提交 batch 内修改 DB）。
 
@@ -642,11 +786,15 @@ Worker 只写最终指针对象：
 4. `npx wrangler r2 bucket create ncs`（及需要的备份桶）→ 确认 `[[r2_buckets]]` 与 `R2_BINDINGS`；
 5. `npx wrangler secret put MINISIGN_PRIVATE_KEY` → 粘贴未加密私钥 base64；
 6. 确认 `MINISIGN_PUBLIC_KEY` 与私钥匹配（测试向量与线上样例可用于核对）；
-7. `npm run db:migrate:remote`；
-8. `npm run bootstrap:remote`（或 `node scripts/bootstrap.mjs --revision <N> --remote`）；
-9. `npm run deploy` → `curl https://flux.nodest.one/healthz`；
-10. `node scripts/machine.mjs create ... --remote` 创建 provider token，并配置到 provider 侧；
-11. provider 侧配置 `control_plane.enabled`、`public_key`、控制面 URL 与机器 token 后走一次完整的 `acquire → sign → complete` 发布流程，验证 `latest.json` 与 `.minisig` 出现在 R2 且 `status` 水位前进。
+7. 生成 32 字节随机密钥并 `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`（见第 8 节）；
+8. `npm run db:migrate:remote`（应用 `0001_init.sql` 与 `0002_provider_bootstrap.sql`）；
+9. `npm run bootstrap:remote`（或 `node scripts/bootstrap.mjs --revision <N> --remote`）；
+10. `npm run deploy` → `curl https://flux.nodest.one/healthz`；
+11. `node scripts/machine.mjs create ... --remote` 创建 provider token，并配置到 provider 侧；
+12. `node scripts/config.mjs set --name <machine> --file config.json --remote` 写入该机器的 provider 配置；
+13. 用环境变量提供 S3 凭据并 `node scripts/credentials.mjs set ... --remote` 为每个机器 bucket 写入密文凭据；
+14. `curl -H "Authorization: Bearer <token>" https://flux.nodest.one/v1/provider/bootstrap` 验证返回生效配置、`stateVersion` 与解密后的凭据；
+15. provider 侧配置 bootstrap 地址与机器 token（环境变量名 `MAGNETICFLUX_TOKEN`，对应 `control_plane.token_env`），调用 `GET /v1/provider/bootstrap` 加载生效配置与 S3 凭据后，走一次完整的 `acquire → sign → complete` 发布流程，验证 `latest.json` 与 `.minisig` 出现在 R2 且 `status` 水位前进。
 
 ## 设计口径摘要
 

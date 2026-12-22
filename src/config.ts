@@ -35,6 +35,8 @@ export interface Config {
   maxItems: number;
   maxNsclBytes: number;
   minisignPublicKey: string;
+  /** Advertised to providers by GET /v1/provider/bootstrap. */
+  bootstrapRefreshSeconds: number;
   /** Parsed R2_BINDINGS: bucket name -> { binding, prefix } (prefix has no leading/trailing slash). */
   r2Bindings: Readonly<Record<string, R2BindingConfig>>;
 }
@@ -46,6 +48,7 @@ export const CONFIG_DEFAULTS = {
   allowedProtocols: "v010,v011",
   maxItems: 16,
   maxNsclBytes: 8 * 1024 * 1024,
+  bootstrapRefreshSeconds: 86400,
 } as const;
 
 const BUCKET_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -149,6 +152,11 @@ export function readConfig(env: Env): Config {
     maxItems: readPositiveInt("MAX_ITEMS", env.MAX_ITEMS, CONFIG_DEFAULTS.maxItems),
     maxNsclBytes: readPositiveInt("MAX_NSCL_BYTES", env.MAX_NSCL_BYTES, CONFIG_DEFAULTS.maxNsclBytes),
     minisignPublicKey: (env.MINISIGN_PUBLIC_KEY ?? "").trim(),
+    bootstrapRefreshSeconds: readPositiveInt(
+      "BOOTSTRAP_REFRESH_SECONDS",
+      env.BOOTSTRAP_REFRESH_SECONDS,
+      CONFIG_DEFAULTS.bootstrapRefreshSeconds,
+    ),
     r2Bindings: parseR2Bindings(env.R2_BINDINGS),
   };
 }

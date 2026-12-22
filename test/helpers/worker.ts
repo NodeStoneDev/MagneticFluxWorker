@@ -7,9 +7,17 @@ import { vi } from "vitest";
 import { blake2b } from "blakejs";
 import nacl from "tweetnacl";
 import { handleRequest } from "../../src/index";
+import { encryptCredential, parseCredentialEncryptionKey } from "../../src/credentials";
 import { buildTrustedComment, buildUntrustedComment } from "../../src/minisign";
 import { parseRfc3339 } from "../../src/time";
-import type { Env, LeaseRow, MachineRow, RevisionRow, SignatureLogRow } from "../../src/types";
+import type {
+  BucketCredentialRow,
+  Env,
+  LeaseRow,
+  MachineRow,
+  RevisionRow,
+  SignatureLogRow,
+} from "../../src/types";
 import { clearSigningKeyCache } from "../../src/minisign";
 import {
   createTestDatabase,
@@ -19,6 +27,7 @@ import {
 import {
   FakeR2,
   makeEnv,
+  TEST_CREDENTIAL_ENCRYPTION_KEY,
   TEST_KEY,
   type MakeEnvOptions,
   type TestKey,
@@ -685,4 +694,139 @@ export async function publishFlow(
     builtManifests,
     signResponse,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Provider config / bucket credential seeding (migration 0002)
+// ---------------------------------------------------------------------------
+
+export interface SetMachineConfigOptions {
+  /** config_version to store; defaults to 1. */
+  version?: number;
+}
+
+/**
+ * Store a raw or object provider config directly on the harness machine,
+ * bypassing config_version increments (used to set up specific states).
+ */
+export function setMachineConfig(
+  h: Harness,
+  config: Record<string, unknown> | string,
+  options: SetMachineConfigOptions = {},
+): void {
+  const json = typeof config === "string" ? config : JSON.stringify(config);
+  const result = h.d1.raw
+    .prepare("UPDATE machines SET config_json = ?, config_version = ? WHERE id = ?")
+    .run(json, options.version ?? 1, h.machineId);
+  if (Number(result.changes) !== 1) throw new Error("setMachineConfig: machine row not found");
+}
+
+export interface ProviderConfigOptions {
+  buckets?: unknown;
+  server?: unknown;
+  protocols?: unknown;
+  /** undefined => default legacy control_plane object; null => omit control_plane. */
+  controlPlane?: Record<string, unknown> | null;
+  extra?: Record<string, unknown>;
+}
+
+/**
+ * A valid stored provider config object with legacy values that the Worker
+ * must override (worker_id, namespace, protocols.enabled, control_plane) and
+ * the enabled bucket entry a default harness machine needs.
+ */
+export function makeProviderConfig(options: ProviderConfigOptions = {}): Record<string, unknown> {
+  const config: Record<string, unknown> = {
+    server:
+      options.server === undefined
+        ? { worker_id: "legacy-worker", namespace: "legacy-namespace", listen: "127.0.0.1:8080" }
+        : options.server,
+    protocols:
+      options.protocols === undefined
+        ? { enabled: ["v010"], legacy_flag: true }
+        : options.protocols,
+    buckets:
+      options.buckets === undefined
+        ? [{ name: "asxz-r2", type: "s3", enabled: true, region: "us-east-1" }]
+        : options.buckets,
+    ...(options.extra ?? {}),
+  };
+  if (options.controlPlane !== null) {
+    config.control_plane =
+      options.controlPlane === undefined
+        ? {
+            enabled: false,
+            url: "https://legacy-control.example",
+            token_env: "LEGACY_TOKEN",
+            public_key: "legacy-key",
+            request_timeout: "5m",
+            stale_field: "dropped",
+          }
+        : options.controlPlane;
+  }
+  return config;
+}
+
+export interface BucketCredentialOptions {
+  bucketName?: string;
+  endpoint?: string;
+  region?: string;
+  s3Bucket?: string;
+  prefix?: string;
+  forcePathStyle?: boolean;
+  accessKey?: string;
+  secretKey?: string;
+  updatedAt?: string;
+  /** base64 32-byte key; defaults to TEST_CREDENTIAL_ENCRYPTION_KEY. */
+  encryptionKey?: string;
+}
+
+export const DEFAULT_ACCESS_KEY = "AKIA-TEST-ACCESS-KEY";
+export const DEFAULT_SECRET_KEY = "test/secret+key=value-for-bootstrap";
+export const DEFAULT_CREDENTIAL_UPDATED_AT = "2026-12-22T00:00:00.000Z";
+
+/** Insert (or replace) a bucket_credentials row encrypted with the Worker's own helper. */
+export async function seedBucketCredential(
+  h: Harness,
+  options: BucketCredentialOptions = {},
+): Promise<BucketCredentialRow> {
+  const bucketName = options.bucketName ?? h.buckets[0] ?? "asxz-r2";
+  const endpoint = options.endpoint ?? "https://s3.example.test";
+  const region = options.region ?? "auto";
+  const s3Bucket = options.s3Bucket ?? "ncs";
+  const prefix = options.prefix ?? "";
+  const forcePathStyle = options.forcePathStyle ?? true;
+  const updatedAt = options.updatedAt ?? DEFAULT_CREDENTIAL_UPDATED_AT;
+  const accessKey = options.accessKey ?? DEFAULT_ACCESS_KEY;
+  const secretKey = options.secretKey ?? DEFAULT_SECRET_KEY;
+  const key = parseCredentialEncryptionKey(options.encryptionKey ?? TEST_CREDENTIAL_ENCRYPTION_KEY);
+  const accessKeyEnc = await encryptCredential(accessKey, key, bucketName, "access_key");
+  const secretKeyEnc = await encryptCredential(secretKey, key, bucketName, "secret_key");
+  h.d1.raw
+    .prepare(
+      "INSERT INTO bucket_credentials (bucket_name, endpoint, region, s3_bucket, prefix, force_path_style, access_key_enc, secret_key_enc, updated_at) " +
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(bucket_name) DO UPDATE SET endpoint = excluded.endpoint, region = excluded.region, " +
+        "s3_bucket = excluded.s3_bucket, prefix = excluded.prefix, force_path_style = excluded.force_path_style, " +
+        "access_key_enc = excluded.access_key_enc, secret_key_enc = excluded.secret_key_enc, updated_at = excluded.updated_at",
+    )
+    .run(
+      bucketName,
+      endpoint,
+      region,
+      s3Bucket,
+      prefix,
+      forcePathStyle ? 1 : 0,
+      accessKeyEnc,
+      secretKeyEnc,
+      updatedAt,
+    );
+  return h.select<BucketCredentialRow>(
+    "SELECT * FROM bucket_credentials WHERE bucket_name = ?",
+    bucketName,
+  )[0]!;
+}
+
+export function credentialRows(h: Harness): BucketCredentialRow[] {
+  return h.select<BucketCredentialRow>("SELECT * FROM bucket_credentials ORDER BY bucket_name");
 }
