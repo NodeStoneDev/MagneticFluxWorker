@@ -42,6 +42,10 @@ export interface Env {
   ALLOWED_PROTOCOLS?: string;
   MAX_ITEMS?: string;
   MAX_NSCL_BYTES?: string;
+  /** Positive integer seconds; defaults to 86400. */
+  BOOTSTRAP_REFRESH_SECONDS?: string;
+  /** Secret. base64 of exactly 32 bytes used to decrypt bucket_credentials. */
+  CREDENTIAL_ENCRYPTION_KEY?: string;
   /** Additional bindings (e.g. the R2 buckets named by R2_BINDINGS). */
   [binding: string]: unknown;
 }
@@ -69,6 +73,21 @@ export interface MachineRow {
   enabled: number;
   created_at: string;
   revoked_at: string | null;
+  config_json: string | null;
+  config_version: number;
+}
+
+/** Encrypted S3-compatible credentials for one bucket alias (bucket_credentials). */
+export interface BucketCredentialRow {
+  bucket_name: string;
+  endpoint: string;
+  region: string;
+  s3_bucket: string;
+  prefix: string;
+  force_path_style: number;
+  access_key_enc: string;
+  secret_key_enc: string;
+  updated_at: string;
 }
 
 export interface RevisionRow {

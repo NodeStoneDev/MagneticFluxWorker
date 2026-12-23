@@ -130,9 +130,20 @@ function quoteWindowsArg(arg) {
   return /[\s"&|<>^()%!]/.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg;
 }
 
+/** Wrangler's SQL-file import does not return result rows; small row-returning statements must
+ * be sent with --command. Larger writes stay on --file so a 256 KiB config never hits an OS
+ * command-line length limit (scripts/config.mjs reads the version back separately when needed). */
+export const MAX_COMMAND_SQL_BYTES = 16 * 1024;
+
+export function shouldUseCommand(sql) {
+  if (typeof sql !== "string" || Buffer.byteLength(sql, "utf8") > MAX_COMMAND_SQL_BYTES) return false;
+  return /^\s*(SELECT|WITH|PRAGMA|EXPLAIN)\b/i.test(sql) || /\bRETURNING\b/i.test(sql);
+}
+
 /**
- * Execute one SQL script through `npx --yes wrangler d1 execute <db>` using a
- * temp file that is always cleaned up. Returns { ok, status, stdout, stderr, parsed }.
+ * Execute one SQL script through `npx --yes wrangler d1 execute <db>`. Row-returning
+ * statements use --command; other writes use a temp file that is always cleaned up.
+ * Returns { ok, status, stdout, stderr, parsed }.
  */
 export function runD1Sql(sql, options = {}) {
   const mode = options.mode === "local" ? "local" : "remote";
@@ -142,22 +153,43 @@ export function runD1Sql(sql, options = {}) {
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mf-d1-"));
   const file = path.join(dir, "statement.sql");
+  const useCommand = options.command === true || shouldUseCommand(sql);
   try {
-    fs.writeFileSync(file, sql.endsWith("\n") ? sql : `${sql}\n`, "utf8");
-    const args = [
-      "--yes",
-      "wrangler",
-      "d1",
-      "execute",
-      database,
-      "--file",
-      file,
-      mode === "local" ? "--local" : "--remote",
-      "--json",
-      "--yes",
-      "--cwd",
-      cwd,
-    ];
+    let args;
+    if (useCommand) {
+      // wrangler 4.176 on Windows crashes workerd (stack overflow) when the --command
+      // argument ends with a newline, even for a remote D1 query. Trim the terminator.
+      args = [
+        "--yes",
+        "wrangler",
+        "d1",
+        "execute",
+        database,
+        "--command",
+        sql.trimEnd(),
+        mode === "local" ? "--local" : "--remote",
+        "--json",
+        "--yes",
+        "--cwd",
+        cwd,
+      ];
+    } else {
+      fs.writeFileSync(file, sql.endsWith("\n") ? sql : `${sql}\n`, "utf8");
+      args = [
+        "--yes",
+        "wrangler",
+        "d1",
+        "execute",
+        database,
+        "--file",
+        file,
+        mode === "local" ? "--local" : "--remote",
+        "--json",
+        "--yes",
+        "--cwd",
+        cwd,
+      ];
+    }
     const env = {
       ...process.env,
       WRANGLER_SEND_METRICS: process.env.WRANGLER_SEND_METRICS ?? "false",

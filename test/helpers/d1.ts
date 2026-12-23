@@ -11,7 +11,7 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import type { SQLInputValue } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -169,33 +169,79 @@ class SqliteStatement implements D1PreparedStatement {
   }
 }
 
-export const MIGRATION_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "../../migrations/0001_init.sql");
+export const MIGRATIONS_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "../../migrations");
 
-export function readMigrationSql(): string {
-  return readFileSync(MIGRATION_PATH, "utf8");
+/** Sorted migration files (0001_init.sql, 0002_provider_bootstrap.sql, ...). */
+export function listMigrationFiles(): string[] {
+  return readdirSync(MIGRATIONS_DIR)
+    .filter((name) => name.endsWith(".sql"))
+    .sort();
 }
 
-export function applyMigration(db: DatabaseSync): void {
-  db.exec(readMigrationSql());
+/** Apply every migration in filename order to a raw node:sqlite database. */
+export function applyMigrations(db: DatabaseSync): void {
+  for (const file of listMigrationFiles()) {
+    db.exec(readFileSync(resolve(MIGRATIONS_DIR, file), "utf8"));
+  }
 }
 
-/** Fresh in-memory database with the real migration applied. */
+/** Fresh in-memory database with all real migrations applied. */
 export function createTestDatabase(hooks: D1Hooks = {}): SqliteD1 {
   const raw = new DatabaseSync(":memory:");
-  applyMigration(raw);
+  applyMigrations(raw);
   return new SqliteD1(raw, hooks);
 }
 
-/** Split a SQL script produced by our scripts' builders into single statements. */
+/**
+ * Split a SQL script produced by our scripts' builders into single statements.
+ * Semicolons inside single-quoted string literals, doubled quotes ('') and
+ * `--` line comments are handled so config JSON or secrets containing `;` or
+ * `--` survive intact.
+ */
 export function splitSqlStatements(sqlText: string): string[] {
-  const lines = sqlText
-    .split(/\r?\n/)
-    .filter((line) => !line.trimStart().startsWith("--"));
-  return lines
-    .join("\n")
-    .split(";")
-    .map((part) => part.trim())
-    .filter((part) => part.length > 0);
+  const statements: string[] = [];
+  let current = "";
+  let inSingleQuote = false;
+  let i = 0;
+  while (i < sqlText.length) {
+    const ch = sqlText[i]!;
+    const next = sqlText[i + 1];
+    if (inSingleQuote) {
+      current += ch;
+      if (ch === "'") {
+        if (next === "'") {
+          current += next;
+          i += 2;
+          continue;
+        }
+        inSingleQuote = false;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+      current += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === "-" && next === "-") {
+      while (i < sqlText.length && sqlText[i] !== "\n" && sqlText[i] !== "\r") i += 1;
+      continue;
+    }
+    if (ch === ";") {
+      const statement = current.trim();
+      if (statement.length > 0) statements.push(statement);
+      current = "";
+      i += 1;
+      continue;
+    }
+    current += ch;
+    i += 1;
+  }
+  const trailing = current.trim();
+  if (trailing.length > 0) statements.push(trailing);
+  return statements;
 }
 
 /**

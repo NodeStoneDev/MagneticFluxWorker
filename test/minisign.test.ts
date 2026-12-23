@@ -447,6 +447,7 @@ describe("config parsing", () => {
       maxItems: 16,
       maxNsclBytes: 8 * 1024 * 1024,
       minisignPublicKey: "",
+      bootstrapRefreshSeconds: 86400,
       r2Bindings: {},
     });
   });
@@ -460,6 +461,7 @@ describe("config parsing", () => {
       MAX_ITEMS: "4",
       MAX_NSCL_BYTES: "1024",
       MINISIGN_PUBLIC_KEY: `  ${TEST_KEY.publicKeyString}  `,
+      BOOTSTRAP_REFRESH_SECONDS: " 120 ",
       R2_BINDINGS: '{"asxz-r2":{"binding":"MANIFESTS","prefix":"flux"}}',
     }));
     expect(config).toEqual({
@@ -470,6 +472,7 @@ describe("config parsing", () => {
       maxItems: 4,
       maxNsclBytes: 1024,
       minisignPublicKey: TEST_KEY.publicKeyString,
+      bootstrapRefreshSeconds: 120,
       r2Bindings: { "asxz-r2": { binding: "MANIFESTS", prefix: "flux" } },
     });
   });
@@ -484,6 +487,10 @@ describe("config parsing", () => {
     [{ HEARTBEAT_INTERVAL_SECONDS: "1e3" }, /HEARTBEAT_INTERVAL_SECONDS must be a positive integer/],
     [{ MAX_CLOCK_SKEW_SECONDS: "9007199254740993" }, /MAX_CLOCK_SKEW_SECONDS must be a positive integer/],
     [{ MAX_ITEMS: "0" }, /MAX_ITEMS must be a positive integer/],
+    [{ BOOTSTRAP_REFRESH_SECONDS: "0" }, /BOOTSTRAP_REFRESH_SECONDS must be a positive integer/],
+    [{ BOOTSTRAP_REFRESH_SECONDS: "-1" }, /BOOTSTRAP_REFRESH_SECONDS must be a positive integer/],
+    [{ BOOTSTRAP_REFRESH_SECONDS: "1.5" }, /BOOTSTRAP_REFRESH_SECONDS must be a positive integer/],
+    [{ BOOTSTRAP_REFRESH_SECONDS: "abc" }, /BOOTSTRAP_REFRESH_SECONDS must be a positive integer/],
     [{ R2_BINDINGS: "{" }, /R2_BINDINGS must be a valid JSON object/],
   ])("rejects invalid env %#", (env, pattern) => {
     expect(() => readConfig(envOf(env as Record<string, string>))).toThrow(ConfigError);
