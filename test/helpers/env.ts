@@ -148,7 +148,7 @@ export function makeEnv(db: SqliteD1, options: MakeEnvOptions = {}): TestEnv {
     LEASE_TTL_SECONDS: options.leaseTtlSeconds ?? "900",
     HEARTBEAT_INTERVAL_SECONDS: options.heartbeatIntervalSeconds ?? "180",
     MAX_CLOCK_SKEW_SECONDS: options.maxClockSkewSeconds ?? "900",
-    ALLOWED_PROTOCOLS: options.allowedProtocols ?? "v010,v011",
+    ALLOWED_PROTOCOLS: options.allowedProtocols ?? "v012",
     MAX_ITEMS: options.maxItems ?? "16",
     MAX_NSCL_BYTES: options.maxNsclBytes ?? "8388608",
     BOOTSTRAP_REFRESH_SECONDS: options.bootstrapRefreshSeconds ?? "86400",

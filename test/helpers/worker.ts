@@ -81,6 +81,9 @@ export const FILE_TYPES: Record<string, string> = {
   v012: "nscl/v0.12",
 };
 
+/** Fixed direct_file key used by default for the v012 nsci pointer in test documents. */
+export const V012_NSCI_HASH = "0".repeat(64);
+
 export function sha256HexNode(data: string | Uint8Array): string {
   return createHash("sha256").update(data).digest("hex");
 }
@@ -370,6 +373,23 @@ export function makeNsclObject(options: NsclOptions): Record<string, unknown> {
     generateDate: options.generateDate ?? new Date(Date.now()).toISOString(),
     revision: options.revision,
   };
+  if (protocol === "v012") {
+    // Minimal protocol-valid v0.12 document; tests override or delete these via `extra`.
+    const nsciHash = V012_NSCI_HASH;
+    object.nsci = `sha256:${nsciHash}`;
+    object.assets = {
+      torrents: {},
+      direct_file: {
+        [nsciHash]: {
+          delivery: {
+            integrated: {
+              payload: base64(JSON.stringify({ raw_kv: {} })),
+            },
+          },
+        },
+      },
+    };
+  }
   if (options.filetype === null) delete object.filetype;
   if (options.extra) {
     for (const [key, value] of Object.entries(options.extra)) {
@@ -629,7 +649,7 @@ export async function publishFlow(
 ): Promise<PublishFlowResult> {
   const acquire = await acquireOk(h, options);
   const protocols =
-    options.protocols ?? (h.env.ALLOWED_PROTOCOLS ?? "v010,v011").split(",").map((part) => part.trim()).filter(Boolean);
+    options.protocols ?? (h.env.ALLOWED_PROTOCOLS ?? "v012").split(",").map((part) => part.trim()).filter(Boolean);
   const buckets = options.buckets ?? h.buckets;
   const generateDate = options.generateDate ?? new Date(Date.now()).toISOString();
   const items: SignItem[] = [];

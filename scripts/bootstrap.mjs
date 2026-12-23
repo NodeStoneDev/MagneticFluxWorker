@@ -17,7 +17,7 @@ import {
 
 export const DEFAULT_BASE_URL = "https://compass.nodest.one";
 export const DEFAULT_NAMESPACE = "minecraft";
-export const LIVE_PROTOCOLS = ["v010", "v011"];
+export const LIVE_PROTOCOLS = ["v012"];
 const NAMESPACE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 const USAGE = `Usage: node scripts/bootstrap.mjs [flags]

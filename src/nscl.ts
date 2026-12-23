@@ -1,8 +1,9 @@
 import { decodeBase64Strict } from "./base64";
-import { PROTOCOL_FILETYPES, type Config } from "./config";
+import { PROTOCOL_FILETYPES, REVISIONED_SIGNATURE_PROTOCOL, type Config } from "./config";
 import { ApiError } from "./errors";
 import { isPlainObject } from "./http";
 import { utf8Decode } from "./hex";
+import { validateV012Manifest, validateV012Revision } from "./nscl_v012";
 import { parseRfc3339 } from "./time";
 
 /**
@@ -100,9 +101,10 @@ export function decodeAndValidateNscl(
     });
   }
 
+  const text = utf8Decode(bytes);
   let doc: unknown;
   try {
-    doc = JSON.parse(utf8Decode(bytes));
+    doc = JSON.parse(text);
   } catch {
     throw invalidNscl(base, "document", "decoded bytes are not valid JSON");
   }
@@ -112,6 +114,12 @@ export function decodeAndValidateNscl(
   const docNamespace = requireNscStringField(doc, "namespace", base);
   const docGeneratedBy = requireNscStringField(doc, "generatedBy", base);
   const docGenerateDate = requireNscStringField(doc, "generateDate", base);
+  if (raw.protocol === REVISIONED_SIGNATURE_PROTOCOL) {
+    const revisionIssue = validateV012Revision(doc, text);
+    if (revisionIssue !== null) {
+      throw invalidNscl(base, revisionIssue.field, revisionIssue.reason);
+    }
+  }
   const docRevision = requireNscIntegerField(doc, "revision", base);
 
   if (docFiletype !== filetype) {
@@ -137,6 +145,15 @@ export function decodeAndValidateNscl(
         "generateDate",
         `outside allowed clock skew of ${config.maxClockSkewSeconds} seconds`,
       );
+    }
+  }
+  if (raw.protocol === REVISIONED_SIGNATURE_PROTOCOL) {
+    const manifestIssue = validateV012Manifest(doc, text, {
+      namespace: docNamespace,
+      revision: docRevision,
+    });
+    if (manifestIssue !== null) {
+      throw invalidNscl(base, manifestIssue.field, manifestIssue.reason);
     }
   }
 

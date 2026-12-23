@@ -45,7 +45,7 @@ export const CONFIG_DEFAULTS = {
   leaseTtlSeconds: 900,
   heartbeatIntervalSeconds: 180,
   maxClockSkewSeconds: 900,
-  allowedProtocols: "v010,v011",
+  allowedProtocols: "v012",
   maxItems: 16,
   maxNsclBytes: 8 * 1024 * 1024,
   bootstrapRefreshSeconds: 86400,

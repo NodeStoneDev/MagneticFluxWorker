@@ -119,7 +119,7 @@ describe("GET /v1/provider/bootstrap success", () => {
         listen: "0.0.0.0:9000",
         log_level: "debug",
       },
-      protocols: { enabled: ["v010", "v011"], legacy_flag: true },
+      protocols: { enabled: ["v012"], legacy_flag: true },
       control_plane: {
         enabled: true,
         url: "https://flux.nodest.one",
@@ -167,7 +167,7 @@ describe("GET /v1/provider/bootstrap success", () => {
     expect(response.json.configVersion).toBe(1);
     expect(response.json.config).toEqual({
       server: { worker_id: "test-provider", namespace: "minecraft" },
-      protocols: { enabled: ["v010", "v011"] },
+      protocols: { enabled: ["v012"] },
       control_plane: {
         enabled: true,
         url: "https://flux.nodest.one",
