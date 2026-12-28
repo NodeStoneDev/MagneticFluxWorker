@@ -797,12 +797,12 @@ describe("bootstrap.mjs helpers and SQL", () => {
   it("builds manifest URLs and parses revision overrides", () => {
     expect(DEFAULT_BASE_URL).toBe("https://compass.nodest.one");
     expect(DEFAULT_NAMESPACE).toBe("minecraft");
-    expect(LIVE_PROTOCOLS).toEqual(["v012"]);
-    expect(manifestUrl("https://compass.nodest.one", "v012", "minecraft")).toBe(
-      "https://compass.nodest.one/v012/minecraft/latest.json",
+    expect(LIVE_PROTOCOLS).toEqual(["v1"]);
+    expect(manifestUrl("https://compass.nodest.one", "v1", "minecraft")).toBe(
+      "https://compass.nodest.one/v1/minecraft/latest.json",
     );
-    expect(manifestUrl("https://example.test/compass/", "v012", "ns-1")).toBe(
-      "https://example.test/compass/v012/ns-1/latest.json",
+    expect(manifestUrl("https://example.test/compass/", "v1", "ns-1")).toBe(
+      "https://example.test/compass/v1/ns-1/latest.json",
     );
     expect(parseRevisionOverride("0")).toBe(0);
     expect(parseRevisionOverride("6")).toBe(6);
@@ -1035,21 +1035,21 @@ describe("bootstrap.mjs CLI", () => {
     );
   });
 
-  it("reads the live v012 manifest and seeds with its revision", async () => {
+  it("reads the live v1 manifest and seeds with its revision", async () => {
     const cap = bootstrapIo(
       ok([...(changesResult(1) as unknown[]), ...(stateRows({ ...defaultState, published_revision: 7, highest_signed_revision: 7 }) as unknown[])]),
-      liveResponse(7, { filetype: "nscl/v0.12" }),
+      liveResponse(7, { filetype: "nscl/v1" }),
     );
     expect(await runBootstrapCli([], cap.io)).toBe(0);
     expect(cap.urls).toEqual([
-      "https://compass.nodest.one/v012/minecraft/latest.json",
+      "https://compass.nodest.one/v1/minecraft/latest.json",
     ]);
     expect(cap.calls[0]!.opts).toEqual({ mode: "remote", database: DEFAULT_DATABASE, cwd: "/repo" });
     expect(cap.calls[0]!.sql).toBe(buildBootstrapSql({ namespace: "minecraft", revision: 7 }));
     const output = cap.out.join("\n");
-    expect(output).toContain("Live v012: revision 7 (generatedBy ncs-magneticflux-worker-cn-s2, generateDate 2026-12-20T07:25:05Z)");
+    expect(output).toContain("Live v1: revision 7 (generatedBy ncs-magneticflux-worker-cn-s2, generateDate 2026-12-20T07:25:05Z)");
     expect(output).toContain(
-      'Bootstrapped namespace "minecraft" in remote database magneticflux-control with seed revision 7 from live manifests (v012=7).',
+      'Bootstrapped namespace "minecraft" in remote database magneticflux-control with seed revision 7 from live manifests (v1=7).',
     );
     expect(cap.err).toEqual([]);
 
@@ -1060,14 +1060,14 @@ describe("bootstrap.mjs CLI", () => {
     );
     expect(await runBootstrapCli(["--namespace", "test-ns", "--base-url", "https://example.test/"], cap2.io)).toBe(0);
     expect(cap2.urls).toEqual([
-      "https://example.test/v012/test-ns/latest.json",
+      "https://example.test/v1/test-ns/latest.json",
     ]);
     expect(cap2.calls[0]!.sql).toBe(buildBootstrapSql({ namespace: "test-ns", revision: 9 }));
-    expect(cap2.out.join("\n")).toContain("from live manifests (v012=9)");
+    expect(cap2.out.join("\n")).toContain("from live manifests (v1=9)");
   });
 
   it("warns on a partial live failure but still bootstraps with what it read", async () => {
-    // Production ships v012 only; extend the list temporarily to exercise the partial-failure loop.
+    // Production ships v1 only; extend the list temporarily to exercise the partial-failure loop.
     LIVE_PROTOCOLS.push("v011");
     try {
       const cap = bootstrapIo(
@@ -1081,8 +1081,8 @@ describe("bootstrap.mjs CLI", () => {
       expect(cap.err.join("\n")).toContain(
         "warning: could not read live v011 manifest: GET https://compass.nodest.one/v011/minecraft/latest.json failed: boom",
       );
-      expect(cap.out.join("\n")).toContain("Live v012: revision 7");
-      expect(cap.out.join("\n")).toContain("from live manifests (v012=7)");
+      expect(cap.out.join("\n")).toContain("Live v1: revision 7");
+      expect(cap.out.join("\n")).toContain("from live manifests (v1=7)");
       expect(cap.calls[0]!.sql).toBe(buildBootstrapSql({ namespace: "minecraft", revision: 7 }));
     } finally {
       LIVE_PROTOCOLS.pop();
@@ -1096,7 +1096,7 @@ describe("bootstrap.mjs CLI", () => {
     expect(await runBootstrapCli([], cap.io)).toBe(1);
     expect(cap.calls).toHaveLength(0);
     const errText = cap.err.join("\n");
-    expect(errText).toContain("warning: could not read live v012 manifest");
+    expect(errText).toContain("warning: could not read live v1 manifest");
     expect(errText).not.toContain("warning: could not read live v011 manifest");
     expect(errText).toContain("error: no live manifest could be read; revisions row was not changed.");
     expect(errText).toContain("Re-run with --revision <N> to seed explicitly");

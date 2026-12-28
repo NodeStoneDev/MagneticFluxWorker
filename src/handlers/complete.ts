@@ -2,7 +2,7 @@ import { getRevisions, type RequestContext } from "../auth";
 import { decodeBase64Strict } from "../base64";
 import {
   ConfigError,
-  REVISIONED_SIGNATURE_PROTOCOL,
+  usesRevisionedSignatures,
   type R2BindingConfig,
 } from "../config";
 import { ApiError, invalidRequest } from "../errors";
@@ -21,7 +21,7 @@ import type { LeaseRow, R2BucketLike, RevisionRow, Env } from "../types";
  * bytes) and their `.minisig` files; the Worker verifies everything, claims the
  * publication atomically, writes ONLY the final pointers to R2
  * (`<prefix>/<protocol>/<namespace>/latest.json` and its signature: revisioned
- * `latest.json.<revision>.minisig` for v012, legacy `latest.json.minisig` for
+ * `latest.json.<revision>.minisig` for v012/v1, legacy `latest.json.minisig` for
  * v010/v011), and finally commits the D1 watermark. The claim is retained on
  * any R2 failure so that a retry cannot interleave with a half-published state;
  * an operator clears it with `machine.mjs reset-claim` after stopping the old
@@ -295,7 +295,7 @@ interface PutStep {
   contentType: string;
 }
 
-/** R2 put order per manifest: v012 signature first then manifest; legacy manifest first then signature. */
+/** R2 put order per manifest: modern signature first then manifest; legacy manifest first then signature. */
 function buildPutSteps(item: VerifiedManifest, object: PublishedObject): PutStep[] {
   const manifestStep: PutStep = {
     bucket: item.bucket,
@@ -313,7 +313,7 @@ function buildPutSteps(item: VerifiedManifest, object: PublishedObject): PutStep
     body: item.signatureBytes,
     contentType: "text/plain; charset=utf-8",
   };
-  return item.protocol === REVISIONED_SIGNATURE_PROTOCOL
+  return usesRevisionedSignatures(item.protocol)
     ? [signatureStep, manifestStep]
     : [manifestStep, signatureStep];
 }

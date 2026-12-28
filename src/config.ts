@@ -16,10 +16,15 @@ export const PROTOCOL_FILETYPES: Readonly<Record<string, string>> = {
   v010: "nscl/v0.10",
   v011: "nscl/v0.11",
   v012: "nscl/v0.12",
+  v1: "nscl/v1",
 };
 
-/** Protocol whose signature object uses the revisioned `latest.json.<rev>.minisig` name. */
-export const REVISIONED_SIGNATURE_PROTOCOL = "v012";
+/** Protocols whose signature object uses the revisioned `latest.json.<rev>.minisig` name. */
+export const REVISIONED_SIGNATURE_PROTOCOLS: ReadonlySet<string> = new Set(["v012", "v1"]);
+
+export function usesRevisionedSignatures(protocol: string): boolean {
+  return REVISIONED_SIGNATURE_PROTOCOLS.has(protocol);
+}
 
 /** Where a bucket's final pointer objects are written: an R2 binding name plus an optional key prefix. */
 export interface R2BindingConfig {
@@ -45,7 +50,7 @@ export const CONFIG_DEFAULTS = {
   leaseTtlSeconds: 900,
   heartbeatIntervalSeconds: 180,
   maxClockSkewSeconds: 900,
-  allowedProtocols: "v012",
+  allowedProtocols: "v1",
   maxItems: 16,
   maxNsclBytes: 8 * 1024 * 1024,
   bootstrapRefreshSeconds: 86400,

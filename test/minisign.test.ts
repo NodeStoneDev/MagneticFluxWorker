@@ -443,7 +443,7 @@ describe("config parsing", () => {
       leaseTtlSeconds: 900,
       heartbeatIntervalSeconds: 180,
       maxClockSkewSeconds: 900,
-      allowedProtocols: ["v012"],
+      allowedProtocols: ["v1"],
       maxItems: 16,
       maxNsclBytes: 8 * 1024 * 1024,
       minisignPublicKey: "",

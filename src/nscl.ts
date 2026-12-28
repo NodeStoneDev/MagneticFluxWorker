@@ -1,5 +1,5 @@
 import { decodeBase64Strict } from "./base64";
-import { PROTOCOL_FILETYPES, REVISIONED_SIGNATURE_PROTOCOL, type Config } from "./config";
+import { PROTOCOL_FILETYPES, usesRevisionedSignatures, type Config } from "./config";
 import { ApiError } from "./errors";
 import { isPlainObject } from "./http";
 import { utf8Decode } from "./hex";
@@ -114,7 +114,7 @@ export function decodeAndValidateNscl(
   const docNamespace = requireNscStringField(doc, "namespace", base);
   const docGeneratedBy = requireNscStringField(doc, "generatedBy", base);
   const docGenerateDate = requireNscStringField(doc, "generateDate", base);
-  if (raw.protocol === REVISIONED_SIGNATURE_PROTOCOL) {
+  if (usesRevisionedSignatures(raw.protocol)) {
     const revisionIssue = validateV012Revision(doc, text);
     if (revisionIssue !== null) {
       throw invalidNscl(base, revisionIssue.field, revisionIssue.reason);
@@ -147,10 +147,11 @@ export function decodeAndValidateNscl(
       );
     }
   }
-  if (raw.protocol === REVISIONED_SIGNATURE_PROTOCOL) {
+  if (usesRevisionedSignatures(raw.protocol)) {
     const manifestIssue = validateV012Manifest(doc, text, {
       namespace: docNamespace,
       revision: docRevision,
+      protocol: raw.protocol,
     });
     if (manifestIssue !== null) {
       throw invalidNscl(base, manifestIssue.field, manifestIssue.reason);

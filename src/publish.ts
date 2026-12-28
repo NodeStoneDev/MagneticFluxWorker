@@ -1,4 +1,4 @@
-import { REVISIONED_SIGNATURE_PROTOCOL, type R2BindingConfig } from "./config";
+import { usesRevisionedSignatures, type R2BindingConfig } from "./config";
 import { ApiError } from "./errors";
 import { isoFromMs } from "./time";
 import type { RevisionRow } from "./types";
@@ -36,7 +36,7 @@ export function publishInProgressError(claim: PublishClaim): ApiError {
 /**
  * Final pointer keys for one (bucket, protocol) pair.
  *   manifest:  [prefix/]<protocol>/<namespace>/latest.json
- *   signature: v012 -> <manifestKey>.<revision>.minisig
+ *   signature: v012/v1 -> <manifestKey>.<revision>.minisig
  *              v010/v011 (legacy) -> <manifestKey>.minisig
  */
 export function pointerKeys(
@@ -48,7 +48,7 @@ export function pointerKeys(
   const prefix = binding.prefix !== "" ? `${binding.prefix}/` : "";
   const manifestKey = `${prefix}${protocol}/${namespace}/latest.json`;
   const signatureKey =
-    protocol === REVISIONED_SIGNATURE_PROTOCOL
+    usesRevisionedSignatures(protocol)
       ? `${manifestKey}.${revision}.minisig`
       : `${manifestKey}.minisig`;
   return { manifestKey, signatureKey };

@@ -1,6 +1,6 @@
 {
   "name": "magneticflux-worker",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Cloudflare Worker control plane for MagneticFlux: revision/lease coordination, Minisign signing of NSCL manifests, final pointer publication and provider bootstrap.",

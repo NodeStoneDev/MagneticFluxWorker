@@ -22,6 +22,8 @@ export interface V012Issue {
 export interface V012Context {
   namespace: string;
   revision: number;
+  /** Protocol code (v012 or v1); chooses the manifest base URL used for variable expansion. */
+  protocol?: string;
 }
 
 const HASH_RE = /^[0-9a-f]{64}$/;
@@ -184,9 +186,10 @@ type UrlRole = "delivery" | "mirror_base";
 
 function sampleContext(ctx: V012Context): Record<string, string> {
   const providerUrl = "https://provider.invalid";
+  const protocolDir = ctx.protocol === "v1" ? "v1" : "v012";
   return {
     PROVIDER_URL: providerUrl,
-    MANIFEST_URL: `${providerUrl}/v012/${ctx.namespace}`,
+    MANIFEST_URL: `${providerUrl}/${protocolDir}/${ctx.namespace}`,
     NAMESPACE: ctx.namespace,
     REVISION: String(ctx.revision),
   };

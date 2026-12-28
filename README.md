@@ -140,7 +140,7 @@ npm run db:migrate:remote   # wrangler d1 migrations apply magneticflux-control 
 新数据库的 `revisions` 表为空，`acquire` 会返回 `409 not_bootstrapped`。用 `scripts/bootstrap.mjs` 从线上 compass 清单初始化水位：
 
 ```bash
-npm run bootstrap:remote                      # 读取 https://compass.nodest.one 的 v012 清单
+npm run bootstrap:remote                      # 读取 https://compass.nodest.one 的 v1 清单
 npm run bootstrap:local
 node scripts/bootstrap.mjs --revision 6       # 不访问网络，直接以指定修订号播种
 node scripts/bootstrap.mjs --namespace minecraft --base-url https://compass.nodest.one --remote
@@ -148,7 +148,7 @@ node scripts/bootstrap.mjs --namespace minecraft --base-url https://compass.node
 
 行为：
 
-- 默认读取 `v012` 的 `latest.json`，取其中的 `revision` 作为种子；
+- 默认读取 `v1` 的 `latest.json`，取其中的 `revision` 作为种子；
 - SQL 为 upsert，`published_revision` 与 `highest_signed_revision` 只取 `MAX(...)`，**不会降低**已有水位；`last_trigger_digest`、`last_published_*` 永远不会被修改；
 - 所有清单都读取失败时以退出码 1 结束，不执行 SQL，并提示用 `--revision` 显式播种或检查 `--base-url`；
 - 部分清单读取失败时打印 warning，用读取成功的清单继续（退出码 0）；
@@ -384,7 +384,7 @@ Authorization: Bearer <machine token>
   "config": {
     "buckets": [{ "name": "asxz-r2", "type": "s3", "enabled": true }],
     "server": { "worker_id": "ncs-magneticflux-worker-cn-s2", "namespace": "minecraft" },
-    "protocols": { "enabled": ["v012"] },
+    "protocols": { "enabled": ["v1"] },
     "control_plane": {
       "enabled": true,
       "url": "https://flux.nodest.one",
@@ -545,7 +545,7 @@ Authorization: Bearer <machine token>
   "items": [
     {
       "bucket": "asxz-r2",
-      "protocol": "v012",
+      "protocol": "v1",
       "nscl": "<严格标准 base64 的 NSCL JSON 字节>"
     }
   ]
@@ -563,7 +563,7 @@ Authorization: Bearer <machine token>
    - 严格标准 base64（不接受空白、base64url、缺失 padding）→ 失败 `400 invalid_base64`（`details: {index, bucket, protocol}`）；
    - 字节数不得超过 `MAX_NSCL_BYTES` → `413 nscl_too_large`；
    - 必须是合法 JSON 对象，字段 `filetype` / `namespace` / `generatedBy` / `revision` / `generateDate` 必须存在且类型正确；`filetype` 必须等于 `PROTOCOL_FILETYPES[protocol]`；`namespace`、`generatedBy` 必须与机器一致；`revision` 必须等于请求的 `revision`；`generateDate` 必须为严格 RFC3339 且与服务器时间相差不超过 `MAX_CLOCK_SKEW_SECONDS`（默认 900 秒；支持 `Z`/`z`、`±HH:MM` 时区、小数秒截断）。失败 `400 invalid_nscl`（`details: {index, bucket, protocol, field, reason}`）；
-   - `protocol: "v012"` 还按下文“v0.12 清单校验”执行额外结构校验，失败同样返回 `400 invalid_nscl`，`field` 为具体字段路径；
+   - `protocol: "v1"` 还按下文“v1 清单校验”执行额外结构校验，失败同样返回 `400 invalid_nscl`，`field` 为具体字段路径；
 7. 读取签名密钥；配置缺失、私钥损坏、校验和错误或与 `MINISIGN_PUBLIC_KEY` 不匹配等，统一返回 `500 signing_unavailable`，错误信息不暴露密钥材料；
 8. 逐项签名，然后在一个 D1 batch 中原子写入 `signature_log`（每项一行，`success=1`）并把 `highest_signed_revision` 提升到 `max(旧值, revision)`；若 batch 因并发失败，重新检查状态：若出现活动 claim 则 `409 publish_in_progress`，否则 `409 lease_lost` 或 `409 busy`（不会留下部分签名日志）。
 
@@ -574,16 +574,16 @@ Authorization: Bearer <machine token>
   "leaseId": "uuid",
   "revision": 7,
   "signatures": [
-    { "bucket": "asxz-r2", "protocol": "v012", "minisig": "untrusted comment: ...\n<b64>\ntrusted comment: ...\n<b64>\n" }
+    { "bucket": "asxz-r2", "protocol": "v1", "minisig": "untrusted comment: ...\n<b64>\ntrusted comment: ...\n<b64>\n" }
   ]
 }
 ```
 
 `minisig` 是完整 4 行文件内容（每行以 `\n` 结尾），对**请求中 nscl 解码后的精确字节**签名；不会重新序列化 JSON。对同一租约可以多次调用 `sign`（例如分批签不同协议/桶），`highest_signed_revision` 单调不减。`sign` 本身不会修改 `published_revision`、`last_*` 或 R2。
 
-### v0.12 清单校验（`protocol: "v012"`）
+### v1 清单校验（`protocol: "v1"`）
 
-`sign` 与 `locks/complete` 都会对 `protocol: "v012"` 的 NSCL 执行以下严格校验（实现见 `src/nscl_v012.ts`）；`v010`/`v011` 仍沿用原有校验。任何一项失败都会使整个请求返回 `400 invalid_nscl`，不写签名日志、不写 R2、不推进水位：
+`sign` 与 `locks/complete` 都会对 `protocol: "v1"` 的 NSCL 执行以下严格校验（实现见 `src/nscl_v012.ts`）；`v010`/`v011` 仍沿用原有校验。任何一项失败都会使整个请求返回 `400 invalid_nscl`，不写签名日志、不写 R2、不推进水位：
 
 - **`revision`**：必须是顶层只出现一次的 JSON 整数字面量，采用最短十进制形式且非负（`7`；拒绝 `7.0`、`7e0`、`1e2`、`-0`、字符串、重复的 `revision` 成员以及超过安全整数范围的值）。
 - **`web_seed_mirrors`**（可选）：若存在必须是对象；每个 host 的值必须是挂载项数组；挂载项的 `to` 必填且必须是字符串数组，`from`/`note` 若存在必须是字符串，同一 host 内 `from` 不得重复（省略按 `""` 计）。`to` 每项按 §2.1 展开后必须是无 userinfo、无 Query、无 Fragment、末尾不带 `/` 的绝对 `http(s)` 基地址；`to: []` 合法。未识别字段忽略；`from` 的开头 `/`、空段或 `.`/`..` 段视为永不匹配而不是清单错误。
@@ -604,7 +604,7 @@ Authorization: Bearer <machine token>
   "leaseId": "uuid",
   "revision": 7,
   "manifests": [
-    { "bucket": "asxz-r2", "protocol": "v012", "nscl": "<base64>", "minisig": "<4 行 .minisig 文件内容>" }
+    { "bucket": "asxz-r2", "protocol": "v1", "nscl": "<base64>", "minisig": "<4 行 .minisig 文件内容>" }
   ]
 }
 ```
@@ -655,12 +655,12 @@ Authorization: Bearer <machine token>
     | protocol | 对象顺序 | 最终指针 key |
     | --- | --- | --- |
     | `v010` / `v011`（legacy） | 先 manifest 后 signature | `[prefix/]<protocol>/<namespace>/latest.json`、`.../latest.json.minisig` |
-    | `v012` | **先 signature 后 manifest** | `.../latest.json`、`.../latest.json.<revision>.minisig` |
+    | `v1` | **先 signature 后 manifest** | `.../latest.json`、`.../latest.json.<revision>.minisig` |
 
     - `Content-Type`：manifest 为 `application/json; charset=utf-8`，signature 为 `text/plain; charset=utf-8`；
     - 写入的字节：manifest = 请求 `nscl` 解码后的精确字节；signature = 请求 `minisig` 解码后的精确字节（UTF-8，含 4 行及结尾换行）；
     - 任一 put 失败：`502 r2_write_failed`（`details: {bucket, protocol, object: "manifest"|"signature", key}`），**claim 与租约保留**，D1 不推进；需要按上文 reset-claim 流程恢复（重试 `complete` 只会得到 `publish_in_progress`）；
-    - 跨多个桶/协议时按 `manifests` 数组顺序依次写入；`v012` 先写带修订号的签名，使读取方在看到 `latest.json` 时对应签名已经存在；
+    - 跨多个桶/协议时按 `manifests` 数组顺序依次写入；`v1` 先写带修订号的签名，使读取方在看到 `latest.json` 时对应签名已经存在；
 11. D1 原子提交（batch）：
 
     - 受保护的 `UPDATE revisions SET published_revision=?, last_trigger_digest=?, last_published_at=?, last_published_by=?, publish_claim_* = NULL WHERE namespace=? AND published_revision<? AND publish_claim_lease_id=? AND publish_claim_revision=?`；
@@ -682,9 +682,9 @@ Authorization: Bearer <machine token>
   "objects": [
     {
       "bucket": "asxz-r2",
-      "protocol": "v012",
-      "manifestKey": "v012/minecraft/latest.json",
-      "signatureKey": "v012/minecraft/latest.json.7.minisig"
+      "protocol": "v1",
+      "manifestKey": "v1/minecraft/latest.json",
+      "signatureKey": "v1/minecraft/latest.json.7.minisig"
     }
   ]
 }
@@ -733,7 +733,7 @@ Authorization: Bearer <machine token>
 | `LEASE_TTL_SECONDS` | `900` | 租约时长（秒），正整数 |
 | `HEARTBEAT_INTERVAL_SECONDS` | `180` | 建议 provider 心跳间隔（秒），正整数；Worker 不强制校验 |
 | `MAX_CLOCK_SKEW_SECONDS` | `900` | `sign` 时 NSCL `generateDate` 允许的时钟偏差（秒） |
-| `ALLOWED_PROTOCOLS` | `v012` | 逗号分隔的允许协议；同时决定 `complete` 必须覆盖的 protocol 集合。生产配置只允许 `v012`；如需兼容旧协议，显式加入 `v010`/`v011` |
+| `ALLOWED_PROTOCOLS` | `v1` | 逗号分隔的允许协议；同时决定 `complete` 必须覆盖的 protocol 集合。生产配置只允许 `v1`；如需兼容旧协议，显式加入 `v010`/`v011` |
 | `MAX_ITEMS` | `16` | 单次 `sign` 的最大 items 数 |
 | `MAX_NSCL_BYTES` | `8388608` | 单个 NSCL 字节上限（解码后） |
 | `R2_BINDINGS` | 无（空对象） | JSON：bucket 名 → `{binding, prefix?}`；合法性与绑定解析见上文 |
@@ -749,10 +749,10 @@ Worker 只写最终指针对象：
 ```text
 [prefix/]<protocol>/<namespace>/latest.json                          # 精确 NSCL 字节
 [prefix/]<protocol>/<namespace>/latest.json.minisig                  # v010/v011 legacy
-[prefix/]<protocol>/<namespace>/latest.json.<revision>.minisig       # v012（带修订号）
+[prefix/]<protocol>/<namespace>/latest.json.<revision>.minisig       # v1（带修订号）
 ```
 
-`prefix` 来自 `R2_BINDINGS`，规范化后为空则不添加前缀。旧协议 `.minisig` 文件名保持不变；`v012` 使用带修订号的签名文件名，且指针发布顺序为先签名后 manifest。
+`prefix` 来自 `R2_BINDINGS`，规范化后为空则不添加前缀。旧协议 `.minisig` 文件名保持不变；`v1` 使用带修订号的签名文件名，且指针发布顺序为先签名后 manifest。
 
 不可变对象（`.torrent`、`assets/nsci/*`、`assets/files/*` 等）由 provider 直接上传到同一个（或对应的）R2 桶；本 Worker 不生成、不校验也不删除它们。`complete` 只校验 manifest 与签名并覆盖写指针。
 
@@ -777,7 +777,7 @@ Worker 只写最终指针对象：
 | `test/locks.test.ts` | 43 | acquire 全路径（校验、幂等、去重、stale、force、lock_held、claim、复用修订、并发）、heartbeat、release |
 | `test/sign.test.ts` | 29 | 签名成功路径、字节精确性、日期归一化、字段/NSCL/时钟校验、claim/租约/回滚/密钥失败 |
 | `test/complete.test.ts` | 33 | 指针发布、幂等、覆盖校验、minisig/NSCL 校验、签名守卫、R2 配置与失败、claim 并发与恢复、提交守卫 |
-| `test/nscl-v012.test.ts` | 82 | v0.12 revision 字面量、nsci/assets/delivery、web_seed_mirrors、URL 模板、v012 协议门控与完成签名命名 |
+| `test/nscl-v012.test.ts` | 82 | v1 revision 字面量、nsci/assets/delivery、web_seed_mirrors、URL 模板、v1 协议门控与完成签名命名 |
 | `test/minisign.test.ts` | 114 | 私钥/公钥解析、缓存、注释/签名/验签、RFC3339、配置/R2_BINDINGS/BOOTSTRAP_REFRESH_SECONDS、pointer key、base64/hex |
 | `test/vector.test.ts` | 6 | 生产 compass v011 样例验签 + 独立实现固定签名向量（跨实现交叉验证） |
 | `test/scripts.test.ts` | 29 | d1 包装输出解析、SQL 构造与对真实迁移的执行、machine/bootstrap/reset-claim CLI 全路径 |
@@ -819,4 +819,4 @@ Worker 只写最终指针对象：
 - **签名与发布解耦**：`sign` 可在同一租约下多次执行（不同批次/协议），`complete` 只接受与当前租约、当前修订匹配的已签名材料；复用的修订号必须重新签名。
 - **错误 `details` 保持结构化**：`field` / `index` / `bucket` / `protocol` / `reason` 等字段供 provider 精确处理，不改变错误信封形状。
 - **不重写历史**：`published_revision`、`highest_signed_revision` 只增不减（bootstrap 同样只用 `MAX`）；`last_*` 只在成功提交时更新。
-- **R2 写入顺序**：legacy 协议先 manifest 后 signature；`v012` 先带修订号的 signature 后 manifest，保证 `latest.json` 出现时对应签名已就绪。
+- **R2 写入顺序**：legacy 协议先 manifest 后 signature；`v1` 先带修订号的 signature 后 manifest，保证 `latest.json` 出现时对应签名已就绪。

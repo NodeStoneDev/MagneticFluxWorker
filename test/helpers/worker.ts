@@ -79,6 +79,7 @@ export const FILE_TYPES: Record<string, string> = {
   v010: "nscl/v0.10",
   v011: "nscl/v0.11",
   v012: "nscl/v0.12",
+  v1: "nscl/v1",
 };
 
 /** Fixed direct_file key used by default for the v012 nsci pointer in test documents. */
@@ -373,8 +374,8 @@ export function makeNsclObject(options: NsclOptions): Record<string, unknown> {
     generateDate: options.generateDate ?? new Date(Date.now()).toISOString(),
     revision: options.revision,
   };
-  if (protocol === "v012") {
-    // Minimal protocol-valid v0.12 document; tests override or delete these via `extra`.
+  if (protocol === "v012" || protocol === "v1") {
+    // Minimal protocol-valid modern document; tests override or delete these via `extra`.
     const nsciHash = V012_NSCI_HASH;
     object.nsci = `sha256:${nsciHash}`;
     object.assets = {
