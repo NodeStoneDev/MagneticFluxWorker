@@ -10,6 +10,7 @@ Cloudflare Worker 控制面，负责 MagneticFlux（NSCL）发布流程中的**�
 - `complete` 校验提交的 manifests 与签名，然后由 **Worker 自己** 把最终指针对象（`latest.json` 与对应的 `.minisig`）写入 R2，并在同一个 D1 batch 中推进 `published_revision`、清除发布占用（publish claim）并删除租约。
 - `POST /v1/assets/reserve` 登记租约内的待上传资产；`complete` 原子记录活动引用并回收零引用资产，定时任务按 **7 天宽限期** 清理 R2；默认只报告、不删除。
 - `GET /v1/provider/bootstrap` 用机器 Bearer token 返回该 provider 的生效配置与解密后的 S3 凭据，provider 不再需要本地保存配置文件或 S3 密钥。
+- `GET /public/v1/signatures` 与 `GET /public/v1/namespaces` 提供无需鉴权的只读公开数据（最近成功签名记录与已发布 namespace 列表），不返回机器 ID、租约、bucket 等内部信息。
 
 不可变对象（`.torrent`、`assets/nsci/*`、`assets/files/*` 等）由 provider 直接上传到 R2，**上传不经过本 Worker**；Worker 记录引用并负责生命周期管理（HEAD 校验、定时清理与桶库存对账）。旧对象没有引用记录时按 `legacy_protected` 保护，永不自动删除。
 
@@ -35,6 +36,7 @@ src/base64.ts / hex.ts      严格 base64、字节/UTF-8 工具
 src/http.ts / errors.ts     请求体校验、响应与错误信封
 src/handlers/               status / locks(acquire, heartbeat, release) / sign / complete / provider_bootstrap
 src/handlers/assets.ts      POST /v1/assets/reserve
+src/public.ts               公开只读 API（/public/v1/signatures、/public/v1/namespaces）
 src/types.ts                D1 / R2 绑定与数据行的最小结构化类型
 scripts/machine.mjs         机器管理 CLI：create / list / revoke / set-force / reset-claim
 scripts/config.mjs          机器 provider 配置管理 CLI：set / show
@@ -339,13 +341,13 @@ node scripts/credentials.mjs delete --name <bucket> [--local|--remote]
 
 ## HTTP API
 
-基础路径为部署域名（如 `https://flux.nodest.one`）。除 `/healthz` 外所有路由都要求请求头：
+基础路径为部署域名（如 `https://flux.nodest.one`）。除 `/healthz` 与公开 API（`/public/v1/*`）外，所有私有 `/v1/*` 路由都要求请求头：
 
 ```http
 Authorization: Bearer <machine token>
 ```
 
-请求与响应均为 `application/json`（UTF-8）。未匹配路径返回 `404 not_found`，方法不允许返回 `405 method_not_allowed`（带 `Allow` 头）；这两类在认证之前处理。`/healthz` 不需要认证。
+请求与响应均为 `application/json`（UTF-8）。未匹配路径返回 `404 not_found`，方法不允许返回 `405 method_not_allowed`（带 `Allow` 头）；这两类在认证之前处理。`/healthz` 与公开 API（`/public/v1/*`）不需要认证；公开 API 是只读的，不读取 `Authorization`、不解析配置或密钥，也不会触发 `401`，详见下文「公开只读 API（`/public/v1/*`）」。
 
 ### 错误格式
 
@@ -373,6 +375,57 @@ Authorization: Bearer <machine token>
 | 404 | `not_found` | 未知路径 |
 | 500 | `invalid_configuration` | Worker 环境变量/密钥配置不合法（如 `MINISIGN_PUBLIC_KEY`、`ALLOWED_PROTOCOLS`、`R2_BINDINGS`） |
 | 500 | `internal_error` | 未捕获内部错误（不返回细节） |
+
+### 公开只读 API（`/public/v1/*`）
+
+公开 API 与私有 `/v1` 分离，使用独立的 `/public/v1` 命名空间做版本隔离；当前公开版本为 `v1`，未来不兼容变更使用新的版本号（如 `/public/v2/*`）。没有版本号的旧路径 `/public/signatures`、`/public/namespaces` 以及 `/public/v1`、未知版本（如 `/public/v2/signatures`）和未知路径（如 `/public/v1/unknown`）一律返回 `404 not_found`（保留公开错误头，不访问数据库），即使使用非 `GET` 方法也是 `404`。
+
+供网站等跨域浏览器直接读取，**无需鉴权、只读**：不读取 `Authorization` 头，不要求 Bearer token，也不解析配置或密钥；缺少或无效的 `Authorization` 不会触发 `401`。当前公开版本仅支持 `GET /public/v1/signatures` 与 `GET /public/v1/namespaces`；这两个路由的其他方法（`POST`/`PUT`/`DELETE`/`PATCH`/`OPTIONS`/`HEAD` 等）统一返回 `405 method_not_allowed` 并带 `Allow: GET`。
+
+公开接口的所有响应（含错误）都带：
+
+- `Access-Control-Allow-Origin: *`
+- `X-Content-Type-Options: nosniff`
+
+成功响应带 `Cache-Control: public, max-age=30`；错误响应带 `Cache-Control: no-store`。请求只有 `GET` 且不带自定义请求头，因此不需要 CORS 预检。错误沿用统一错误信封；数据库等内部异常只返回 `500 internal_error`（`message` 为 `internal server error`），不泄漏内部细节。
+
+#### GET /public/v1/signatures
+
+查询 D1 `signature_log` 中 `success = 1` 的最近记录，按 `signed_at DESC, id DESC` 排序，`LIMIT` 使用绑定参数。
+
+可选查询参数 `limit`：默认 `30`，范围 `1..100`。原始 query 严格校验：只能为空或恰好一个 `limit=<规范十进制整数>`，仅接受 `^[1-9][0-9]{0,2}$` 且 `<= 100`；未知参数、重复参数、空值、`+1`、`01`、负数、小数、科学计数法、非 ASCII 数字、越界等一律返回 `400 invalid_request`。校验发生在访问数据库之前。
+
+成功 `200`：
+
+```json
+{
+  "items": [
+    {
+      "id": 128,
+      "signedAt": "2026-12-22T10:00:00.000Z",
+      "namespace": "minecraft",
+      "revision": 42,
+      "protocol": "v012",
+      "generatedBy": "provider-a",
+      "generateDate": "2026-12-22T10:00:00Z",
+      "nsclSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "success": true
+    }
+  ]
+}
+```
+
+每项字段严格白名单（逐字段显式映射，不展开整行）：`id`（number）、`signedAt`（string 或 null）、`namespace`（string 或 null）、`revision`（number 或 null）、`protocol`（string 或 null）、`generatedBy`（string 或 null）、`generateDate`（string 或 null）、`nsclSha256`（string 或 null）、`success`（boolean，恒为 `true`）。不返回 `machine_id`、`lease_id`、`bucket`、token、配置、密文或任何其他列。没有匹配记录时返回 `{"items":[]}`。
+
+#### GET /public/v1/namespaces
+
+返回 `revisions` 中 `published_revision > 0` 的 namespace，按 namespace 升序排列，只包含 namespace 字符串：
+
+```json
+{ "namespaces": ["minecraft", "modloader"] }
+```
+
+状态页可用它发现最新 Compass 清单对应的 namespace 列表。未发布（`published_revision = 0`）的 namespace 不会出现；没有记录时返回 `{"namespaces":[]}`。响应不包含 revision、时间、机器等任何其他字段。
 
 ### GET /healthz
 
@@ -840,6 +893,7 @@ Worker 只写最终指针对象：
 
 - token 为 `mf_` + 32 随机字节的 base64url；D1 只保存 SHA-256 hex；`create` 只显示一次；`revoke` 后立刻失效；
 - 所有错误响应不包含 token、私钥、seed 或校验和内容；签名密钥错误统一为通用 `signing_unavailable`；
+- 公开只读 API（`/public/v1/*`）在认证与配置解析之前独立分流，不读取 token、密钥或配置；仅显式版本路由表中的精确路径会进入处理器，未版本化旧路径与未知版本在查库前返回 `404`；处理器只执行两条无用户输入拼接的只读查询（`limit` 经原始 query 白名单校验后绑定为 `LIMIT ?`），响应逐字段白名单映射，不暴露 `machine_id`、`lease_id`、`bucket`、token、配置、密文或其他内部列；成功响应可公开缓存 30 秒，错误响应 `no-store`，数据库异常统一为通用 `500 internal_error`；所有公开响应（含错误）带 `Access-Control-Allow-Origin: *` 与 `X-Content-Type-Options: nosniff`；
 - 严格输入校验：base64 严格模式、单行注释字段、`generatedBy`/`namespace`/`filetype`/`revision` 与机器/租约绑定、NSCL 大小上限、严格 RFC3339；
 - S3 凭据仅以 AES-256-GCM 密文（nonce(12) ‖ ciphertext ‖ tag(16) 的 base64）存储于 `bucket_credentials`，AAD 为 `magneticflux:s3:<bucket>:<field>`，与 bucket 别名和字段名绑定；明文只在 `GET /v1/provider/bootstrap` 的 `200` 响应中返回，且该响应带 `Cache-Control: no-store`；日志只记录 bucket 别名，不记录明文、密文或密钥；
 - `GET /v1/provider/bootstrap` 不泄露部分状态：配置/结构/凭据任一环节异常都返回统一错误信封，不回显任何密钥材料；`credentials_unavailable` 对密钥缺失、密钥错误、密文篡改与 AAD 不符使用同一消息；
@@ -851,7 +905,7 @@ Worker 只写最终指针对象：
 
 ## 测试覆盖
 
-`npm test` 当前 11 个测试文件、455 个用例：
+`npm test` 当前 12 个测试文件、470 个用例：
 
 | 文件 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -865,7 +919,8 @@ Worker 只写最终指针对象：
 | `test/scripts.test.ts` | 29 | d1 包装输出解析、SQL 构造与对真实迁移的执行、machine/bootstrap/reset-claim CLI 全路径 |
 | `test/provider-bootstrap.test.ts` | 49 | bootstrap 成功路径、派生覆盖与规范化、stateVersion 稳定性、配置错误（21 种非法结构）、auth/路由/方法、密钥与解密失败、WebCrypto 加解密单元测试 |
 | `test/admin-scripts.test.ts` | 26 | config/credentials 辅助校验、SQL 转义与对真实迁移的执行、常量时间和随机 nonce 的加解密、Node↔Worker 互通、set/show/list/delete 全路径、明文不泄露 |
-| `test/assets.test.ts` | 25 | 规范资产路径、预留/权限/租约/校验、发布引用与跨 namespace 共享、7 天 GC/复活/失败重试/legacy 保护与登记、库存对账、定时 dry-run/delete |
+| `test/assets.test.ts` | 27 | 规范资产路径、预留/权限/租约/校验、发布引用与跨 namespace 共享、7 天 GC/复活/失败重试/legacy 保护与登记、库存对账、定时 dry-run/delete |
+| `test/public.test.ts` | 13 | 公开 API（`/public/v1`）：无鉴权/无效 Authorization、limit 默认与边界/绑定参数、排序与 success 过滤、字段白名单与内部列不泄漏、严格 query 校验、namespace 过滤排序、版本路由隔离（未版本化旧路径/未知版本全方法 404 且不查库）、405/404、CORS/缓存头、D1 故障通用 500 |
 
 说明：D1 的本地替身实现了 `prepare/bind/first/all/run/batch`，`batch` 使用 `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` 模拟 D1 的串行事务语义；测试中的 `D1Hooks` 可在语句前后注入竞态或故障（例如在提交 batch 内修改 DB）。
 

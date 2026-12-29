@@ -8,6 +8,7 @@ import { handleProviderBootstrap } from "./handlers/provider_bootstrap";
 import { handleSign } from "./handlers/sign";
 import { handleStatus } from "./handlers/status";
 import { apiErrorResponse, jsonResponse } from "./http";
+import { handlePublicRequest } from "./public";
 import { runScheduledMaintenance } from "./maintenance";
 import type { Env } from "./types";
 
@@ -42,9 +43,11 @@ function toErrorResponse(error: unknown): Response {
 }
 
 /**
- * Route → method → auth → handler. Unknown paths are 404 and unsupported
- * methods are 405 before any authentication is attempted; every allowed /v1
- * route requires a valid bearer token.
+ * Route → method → auth → handler. Public /public/* routes are dispatched to
+ * the unauthenticated read-only handler before any authentication or config
+ * parsing. Unknown paths are 404 and unsupported methods are 405 before any
+ * authentication is attempted; every allowed /v1 route requires a valid
+ * bearer token.
  */
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
   try {
@@ -59,6 +62,10 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
         });
       }
       return jsonResponse({ status: "ok" });
+    }
+
+    if (path === "/public" || path.startsWith("/public/")) {
+      return await handlePublicRequest(request, env);
     }
 
     const route = ROUTES[path];
