@@ -36,9 +36,9 @@ ALLOWED_PROTOCOLS = "v012"
 MAX_ITEMS = "16"
 MAX_NSCL_BYTES = "8388608"
 BOOTSTRAP_REFRESH_SECONDS = "86400"
-# Asset lifecycle GC is report-only until opted in with ASSET_GC_MODE=delete.
-# Objects lose their last reference at publication time and are kept for 7 days.
-ASSET_GC_MODE = "dry-run"
+# Production enables deletion after the dry-run rollout. Objects lose their last
+# reference at publication time and are kept for 7 days before deletion.
+ASSET_GC_MODE = "delete"
 # Maps machine bucket names -> { R2 binding name, optional key prefix }.
 R2_BINDINGS = '{"asxz-r2":{"binding":"MANIFESTS","prefix":""}}'
 
