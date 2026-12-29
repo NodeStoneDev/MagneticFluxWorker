@@ -362,6 +362,46 @@ describe("complete with immutable assets", () => {
     expect(h.select("SELECT * FROM asset_reservations")).toHaveLength(0);
   });
 
+  it("adopts more than one read chunk of already-uploaded objects", async () => {
+    const h = await createHarness();
+    const hashes = Array.from({ length: 61 }, (_, index) => index.toString(16).padStart(64, "0"));
+    const keys = hashes.map((hash) => canonicalAssetKey("", "torrent", hash));
+    const allKeys = [...keys, NSCI_REL];
+    for (const key of allKeys) await h.r2.put(key, utf8(`bytes:${key}`));
+    const doc = (revision: number) =>
+      makeNsclText({
+        revision,
+        protocol: "v012",
+        extra: {
+          nsci: `sha256:${HASH_NSCI}`,
+          assets: {
+            torrents: Object.fromEntries(
+              hashes.map((hash) => [
+                hash,
+                { delivery: { url: [`https://cdn.example.com/torrents/${hash}.torrent`] } },
+              ]),
+            ),
+            direct_file: {
+              [HASH_NSCI]: {
+                delivery: { url: [`https://cdn.example.com/nsci/${HASH_NSCI}.json`] },
+              },
+            },
+          },
+        },
+      });
+    const ready = await publishFlow(h, {
+      protocols: ["v012"],
+      triggerDigest: digestOf("asset-many-objects"),
+      nsclFor: ({ revision }) => doc(revision),
+    });
+    const done = await completeViaApi(h, ready.leaseId, ready.revision, ready.manifests);
+    expect(done.status, done.text).toBe(200);
+    expect(h.select<{ n: number }>("SELECT COUNT(*) AS n FROM asset_refs")[0]?.n).toBe(allKeys.length);
+    expect(h.select<{ n: number }>("SELECT COUNT(*) AS n FROM storage_objects WHERE state = 'available'")[0]?.n).toBe(
+      allKeys.length,
+    );
+  });
+
   it("uses the bucket binding prefix for storage keys while pointers keep their normal prefix", async () => {
     const h = await createHarness({
       r2Bindings: JSON.stringify({ "asxz-r2": { binding: "MANIFESTS", prefix: "flux" } }),

@@ -200,6 +200,47 @@ function objectUnavailable(ref: AssetRef, state: string): ApiError {
   });
 }
 
+const STORAGE_READ_CHUNK = 50;
+
+function objectMapKey(bucket: string, key: string): string {
+  return `${bucket}\u0000${key}`;
+}
+
+async function readObjects(
+  db: D1DatabaseLike,
+  refs: readonly Pick<AssetRef, "bucket" | "key">[],
+): Promise<Map<string, StorageObjectRow>> {
+  const keysByBucket = new Map<string, Set<string>>();
+  for (const ref of refs) {
+    let keys = keysByBucket.get(ref.bucket);
+    if (!keys) {
+      keys = new Set();
+      keysByBucket.set(ref.bucket, keys);
+    }
+    keys.add(ref.key);
+  }
+  const rows = new Map<string, StorageObjectRow>();
+  for (const [bucket, keys] of keysByBucket) {
+    const values = [...keys];
+    for (let offset = 0; offset < values.length; offset += STORAGE_READ_CHUNK) {
+      const chunk = values.slice(offset, offset + STORAGE_READ_CHUNK);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const result = await db
+        .prepare(
+          `SELECT bucket_name, object_key, kind, digest, size_bytes, state, created_at, verified_at,
+                  unreferenced_at, delete_after, deleted_at
+             FROM storage_objects WHERE bucket_name = ? AND object_key IN (${placeholders})`,
+        )
+        .bind(bucket, ...chunk)
+        .all<StorageObjectRow>();
+      for (const row of result.results ?? []) {
+        rows.set(objectMapKey(row.bucket_name, row.object_key), row);
+      }
+    }
+  }
+  return rows;
+}
+
 function validateReservationLease(lease: LeaseForAssets | null, machineId: string, nowMs: number): LeaseForAssets {
   if (!lease || lease.machine_id !== machineId || lease.expires_at <= nowMs) throw leaseLost();
   return lease;
@@ -354,8 +395,14 @@ export async function preparePublicationAssets(
     return found;
   };
 
-  for (const ref of refs) {
-    let existing = await readObject(env.DB, ref.bucket, ref.key);
+  // One publication can reference dozens of assets. Resolve the registry
+  // rows and bucket heads in batches instead of serializing per-object D1/R2
+  // round trips inside the request deadline.
+  const existingByKey = await readObjects(env.DB, refs);
+  const bucketHeads = await Promise.all(refs.map((ref) => bucketFor(ref.bucket).head(ref.key)));
+
+  for (const [index, ref] of refs.entries()) {
+    const existing = existingByKey.get(objectMapKey(ref.bucket, ref.key)) ?? null;
     if (existing && (existing.kind !== ref.kind || existing.digest !== ref.digest)) {
       throw objectConflict(ref, existing);
     }
@@ -364,8 +411,7 @@ export async function preparePublicationAssets(
     }
     // The registry is not a cache of bucket truth: verify every referenced object
     // before claiming, including previously available/retiring/legacy objects.
-    const found = await bucketFor(ref.bucket).head(ref.key);
-    if (!found) {
+    if (bucketHeads[index] === null) {
       if (existing?.state === "reserved") {
         throw new ApiError(409, "asset_missing", "reserved asset object has not been uploaded to the bucket", {
           bucket: ref.bucket,
@@ -409,8 +455,9 @@ export async function preparePublicationAssets(
   // Re-check after holds are visible: GC will not claim an object with an
   // active reservation, but an in-flight claim that started before our hold
   // may already have moved it to deleting/deleted.
+  const heldByKey = await readObjects(env.DB, refs);
   for (const ref of refs) {
-    const current = await readObject(env.DB, ref.bucket, ref.key);
+    const current = heldByKey.get(objectMapKey(ref.bucket, ref.key)) ?? null;
     if (!current || current.state === "deleting" || current.state === "deleted" || current.state === "reserved") {
       if (current?.state === "reserved") continue;
       throw objectUnavailable(ref, current?.state ?? "missing");
