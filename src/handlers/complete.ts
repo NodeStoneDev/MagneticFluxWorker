@@ -1,4 +1,9 @@
-import { getRevisions, type RequestContext } from "../auth";
+import {
+  assetCommitStatements,
+  preparePublicationAssets,
+  type AssetManifestInput,
+} from "../assets";
+import { getRevisions, sha256Hex, type RequestContext } from "../auth";
 import { decodeBase64Strict } from "../base64";
 import {
   ConfigError,
@@ -40,7 +45,8 @@ const CLAIM_SQL = `UPDATE revisions
 
 const COMMIT_REVISION_SQL = `UPDATE revisions
     SET published_revision = ?, last_trigger_digest = ?, last_published_at = ?, last_published_by = ?,
-        publish_claim_lease_id = NULL, publish_claim_revision = NULL, publish_claim_at = NULL
+        publish_claim_lease_id = NULL, publish_claim_revision = NULL, publish_claim_at = NULL,
+        last_publish_token = ?
   WHERE namespace = ? AND published_revision < ?
     AND publish_claim_lease_id = ? AND publish_claim_revision = ?`;
 
@@ -371,7 +377,19 @@ export async function handleComplete(request: Request, ctx: RequestContext): Pro
     throw new ApiError(409, "not_signed", "no successful signature has been recorded for this lease and revision");
   }
 
-  // 8. Atomically claim publication. The guard re-checks published_revision,
+  // 8. Validate and hold immutable assets before claiming. A missing object or
+  //    an unavailable/deleting object leaves no publication claim behind.
+  const assetManifests: AssetManifestInput[] = await Promise.all(
+    manifests.map(async (item) => ({
+      bucket: item.bucket,
+      protocol: item.protocol,
+      manifestBytes: item.manifestBytes,
+      nsclSha256: await sha256Hex(item.manifestBytes),
+    })),
+  );
+  await preparePublicationAssets(env, config, buckets, assetManifests, lease, nowMs);
+
+  // 9. Atomically claim publication. The guard re-checks published_revision,
   //    claim emptiness, and that our lease is still live.
   const claimedAtMs = nowMs;
   const claimResult = await env.DB.prepare(CLAIM_SQL)
@@ -387,7 +405,7 @@ export async function handleComplete(request: Request, ctx: RequestContext): Pro
     throw new ApiError(409, "busy", "publication could not be claimed because of a concurrent state change; retry");
   }
 
-  // 9. Write the final pointer objects. Only latest.json + its .minisig are
+  // 10. Write the final pointer objects. Only latest.json + its .minisig are
   //    written here; immutable objects (.torrent, assets, ...) are uploaded by
   //    the provider directly. Order per manifest: v012 signature first then
   //    manifest; v010/v011 manifest first then signature.
@@ -417,24 +435,37 @@ export async function handleComplete(request: Request, ctx: RequestContext): Pro
     }
   }
 
-  // 10. Commit: guarded revisions update (clear claim) + guarded lease delete in
-  //     one D1 batch. The lease is deleted only once the new revision is
-  //     published and the claim is clear.
+  // 11. Commit: guarded revisions update (clear claim), token-gated asset refs
+  //     and guarded lease delete in one D1 batch. A failed guard leaves asset
+  //     tables untouched; a later statement failure rolls the whole batch back.
   const publishedAt = isoFromMs(nowMs);
+  const commitToken = crypto.randomUUID();
+  const assetStatements = assetCommitStatements(
+    env,
+    config,
+    machine.namespace,
+    assetManifests,
+    lease,
+    nowMs,
+    commitToken,
+  );
   const commitResults = await env.DB.batch([
     env.DB.prepare(COMMIT_REVISION_SQL).bind(
       revision,
       lease.trigger_digest,
       publishedAt,
       machine.generatedBy,
+      commitToken,
       machine.namespace,
       revision,
       leaseId,
       revision,
     ),
+    ...assetStatements,
     env.DB.prepare(DELETE_LEASE_SQL).bind(leaseId, machine.id, revision, machine.namespace, revision),
   ]);
-  if ((commitResults[0]?.meta?.changes ?? 0) !== 1) {
+  const commitResult = commitResults[0];
+  if ((commitResult?.meta?.changes ?? 0) !== 1) {
     const fresh = await getRevisions(env.DB, machine.namespace);
     if (fresh && fresh.published_revision >= revision) return jsonResponse(completedBody(fresh));
     const freshClaim = fresh ? publishClaimOf(fresh) : null;

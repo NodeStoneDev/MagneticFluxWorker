@@ -449,6 +449,7 @@ describe("config parsing", () => {
       minisignPublicKey: "",
       bootstrapRefreshSeconds: 86400,
       r2Bindings: {},
+      assetGcMode: "dry-run",
     });
   });
 
@@ -474,6 +475,7 @@ describe("config parsing", () => {
       minisignPublicKey: TEST_KEY.publicKeyString,
       bootstrapRefreshSeconds: 120,
       r2Bindings: { "asxz-r2": { binding: "MANIFESTS", prefix: "flux" } },
+      assetGcMode: "dry-run",
     });
   });
 

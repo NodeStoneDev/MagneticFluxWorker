@@ -27,6 +27,8 @@ export interface R2BindingConfig {
   prefix: string;
 }
 
+export type AssetGcMode = "dry-run" | "delete";
+
 export interface Config {
   leaseTtlSeconds: number;
   heartbeatIntervalSeconds: number;
@@ -39,6 +41,8 @@ export interface Config {
   bootstrapRefreshSeconds: number;
   /** Parsed R2_BINDINGS: bucket name -> { binding, prefix } (prefix has no leading/trailing slash). */
   r2Bindings: Readonly<Record<string, R2BindingConfig>>;
+  /** Physical deletion stays off until operators opt in. */
+  assetGcMode: AssetGcMode;
 }
 
 export const CONFIG_DEFAULTS = {
@@ -49,6 +53,7 @@ export const CONFIG_DEFAULTS = {
   maxItems: 16,
   maxNsclBytes: 8 * 1024 * 1024,
   bootstrapRefreshSeconds: 86400,
+  assetGcMode: "dry-run",
 } as const;
 
 const BUCKET_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -158,5 +163,15 @@ export function readConfig(env: Env): Config {
       CONFIG_DEFAULTS.bootstrapRefreshSeconds,
     ),
     r2Bindings: parseR2Bindings(env.R2_BINDINGS),
+    assetGcMode: readAssetGcMode(env.ASSET_GC_MODE),
   };
+}
+
+function readAssetGcMode(raw: string | undefined): AssetGcMode {
+  if (raw === undefined || raw.trim() === "") return CONFIG_DEFAULTS.assetGcMode;
+  const value = raw.trim();
+  if (value !== "dry-run" && value !== "delete") {
+    throw new ConfigError('ASSET_GC_MODE must be "dry-run" or "delete"');
+  }
+  return value;
 }

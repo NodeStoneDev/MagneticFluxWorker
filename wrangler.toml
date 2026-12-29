@@ -36,6 +36,9 @@ ALLOWED_PROTOCOLS = "v012"
 MAX_ITEMS = "16"
 MAX_NSCL_BYTES = "8388608"
 BOOTSTRAP_REFRESH_SECONDS = "86400"
+# Asset lifecycle GC is report-only until opted in with ASSET_GC_MODE=delete.
+# Objects lose their last reference at publication time and are kept for 7 days.
+ASSET_GC_MODE = "dry-run"
 # Maps machine bucket names -> { R2 binding name, optional key prefix }.
 R2_BINDINGS = '{"asxz-r2":{"binding":"MANIFESTS","prefix":""}}'
 
@@ -52,3 +55,7 @@ migrations_dir = "migrations"
 [[r2_buckets]]
 binding = "MANIFESTS"
 bucket_name = "ncs"
+
+# Daily asset inventory audit + lifecycle GC (03:17 UTC).
+[triggers]
+crons = ["17 3 * * *"]

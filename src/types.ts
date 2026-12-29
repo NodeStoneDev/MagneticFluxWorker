@@ -44,6 +44,8 @@ export interface Env {
   MAX_NSCL_BYTES?: string;
   /** Positive integer seconds; defaults to 86400. */
   BOOTSTRAP_REFRESH_SECONDS?: string;
+  /** "dry-run" (default) only reports lifecycle candidates; "delete" enables R2 deletion. */
+  ASSET_GC_MODE?: string;
   /** Secret. base64 of exactly 32 bytes used to decrypt bucket_credentials. */
   CREDENTIAL_ENCRYPTION_KEY?: string;
   /** Additional bindings (e.g. the R2 buckets named by R2_BINDINGS). */
@@ -51,8 +53,8 @@ export interface Env {
 }
 
 /**
- * Minimal structural subset of the Workers R2Bucket binding. Only `put` is
- * needed: the Worker writes the final pointer objects and never reads them.
+ * Minimal structural subset of the Workers R2Bucket binding used by pointer
+ * publication and the asset lifecycle (upload checks, deletion, inventory).
  */
 export interface R2BucketLike {
   put(
@@ -60,6 +62,13 @@ export interface R2BucketLike {
     value: Uint8Array,
     options?: { httpMetadata?: { contentType?: string } },
   ): Promise<unknown>;
+  head(key: string): Promise<{ key?: string; size?: number } | null>;
+  delete(key: string): Promise<void>;
+  list(options?: { cursor?: string; limit?: number }): Promise<{
+    objects: Array<{ key: string; size?: number }>;
+    truncated: boolean;
+    cursor?: string;
+  }>;
 }
 
 export interface MachineRow {

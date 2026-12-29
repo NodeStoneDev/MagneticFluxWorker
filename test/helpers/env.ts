@@ -73,9 +73,14 @@ export interface RecordedPut {
 /** In-memory R2 bucket stand-in that records every put in order. */
 export class FakeR2 implements R2BucketLike {
   readonly puts: RecordedPut[] = [];
+  readonly deletes: string[] = [];
+  readonly store = new Map<string, RecordedPut>();
   /** Return true to make put() reject with `error` for the given key. */
   failOn: ((key: string) => boolean) | null = null;
   error: Error = new Error("simulated R2 failure");
+  /** Return true to make delete() reject with `deleteError` for the given key. */
+  failDeleteOn: ((key: string) => boolean) | null = null;
+  deleteError: Error = new Error("simulated R2 delete failure");
   /** Runs at the start of every put(), before failure injection and recording. */
   onPut: ((key: string) => void | Promise<void>) | null = null;
 
@@ -88,13 +93,44 @@ export class FakeR2 implements R2BucketLike {
   ): Promise<unknown> {
     if (this.onPut) await this.onPut(key);
     if (this.failOn && this.failOn(key)) throw this.error;
-    this.puts.push({
+    const recorded = {
       bucket: this.name,
       key,
       bytes: new Uint8Array(value),
       contentType: options?.httpMetadata?.contentType,
-    });
+    };
+    this.puts.push(recorded);
+    this.store.set(key, recorded);
     return { key };
+  }
+
+  async head(key: string): Promise<{ key: string; size: number } | null> {
+    const entry = this.store.get(key);
+    return entry ? { key, size: entry.bytes.byteLength } : null;
+  }
+
+  async delete(key: string): Promise<void> {
+    if (this.failDeleteOn && this.failDeleteOn(key)) throw this.deleteError;
+    this.deletes.push(key);
+    this.store.delete(key);
+  }
+
+  async list(options: { cursor?: string; limit?: number } = {}): Promise<{
+    objects: Array<{ key: string }>;
+    truncated: boolean;
+    cursor?: string;
+  }> {
+    const keys = [...this.store.keys()].sort();
+    const start = options.cursor === undefined ? 0 : keys.findIndex((key) => key > options.cursor!);
+    const from = options.cursor === undefined ? 0 : start === -1 ? keys.length : start;
+    const limit = Math.max(1, options.limit ?? 1000);
+    const page = keys.slice(from, from + limit);
+    const truncated = from + page.length < keys.length;
+    return {
+      objects: page.map((key) => ({ key })),
+      truncated,
+      ...(truncated ? { cursor: page[page.length - 1] } : {}),
+    };
   }
 
   keys(): string[] {

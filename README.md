@@ -1,6 +1,6 @@
 # MagneticFlux Worker
 
-Cloudflare Worker 控制面，负责 MagneticFlux（NSCL）发布流程中的**修订协调、租约互斥、最小签名（Minisign）、最终指针发布与 provider 自举配置**。
+Cloudflare Worker 控制面，负责 MagneticFlux（NSCL）发布流程中的**修订协调、租约互斥、最小签名（Minisign）、最终指针发布、不可变资产生命周期与 provider 自举配置**。
 
 核心职责：
 
@@ -8,9 +8,10 @@ Cloudflare Worker 控制面，负责 MagneticFlux（NSCL）发布流程中的**�
 - `acquire` 原子地分配修订号并授予租约，`heartbeat` / `release` 维护租约；
 - `sign` 对 provider 提交的精确 NSCL 字节签名，返回 4 行 `.minisig`（不重排、不重新序列化 JSON）；
 - `complete` 校验提交的 manifests 与签名，然后由 **Worker 自己** 把最终指针对象（`latest.json` 与对应的 `.minisig`）写入 R2，并在同一个 D1 batch 中推进 `published_revision`、清除发布占用（publish claim）并删除租约。
+- `POST /v1/assets/reserve` 登记租约内的待上传资产；`complete` 原子记录活动引用并回收零引用资产，定时任务按 **7 天宽限期** 清理 R2；默认只报告、不删除。
 - `GET /v1/provider/bootstrap` 用机器 Bearer token 返回该 provider 的生效配置与解密后的 S3 凭据，provider 不再需要本地保存配置文件或 S3 密钥。
 
-不可变对象（`.torrent`、`assets/nsci/*`、`assets/files/*` 等）由 provider 直接上传到 R2，**不经过本 Worker**；Worker 只写最终指针对象，也从不读取 R2 对象。
+不可变对象（`.torrent`、`assets/nsci/*`、`assets/files/*` 等）由 provider 直接上传到 R2，**上传不经过本 Worker**；Worker 记录引用并负责生命周期管理（HEAD 校验、定时清理与桶库存对账）。旧对象没有引用记录时按 `legacy_protected` 保护，永不自动删除。
 
 ## 目录结构
 
@@ -18,7 +19,10 @@ Cloudflare Worker 控制面，负责 MagneticFlux（NSCL）发布流程中的**�
 wrangler.toml               Worker 名称、路由、D1/R2 绑定、vars
 migrations/0001_init.sql    初始 D1 结构（machines / revisions / leases / signature_log）
 migrations/0002_provider_bootstrap.sql  机器配置列（config_json / config_version）与 bucket_credentials 表
+migrations/0003_asset_lifecycle.sql  不可变资产：对象登记 / 清单引用 / 租约预留 / 清理状态
 src/index.ts                路由、认证、配置解析与错误封装
+src/maintenance.ts          scheduled 入口：资产 GC 与库存对账
+src/assets.ts               资产路径解析、预留、发布校验/引用写入、GC 与库存审计
 src/auth.ts                 Bearer 认证、SHA-256 token 哈希、revisions 读取
 src/config.ts               env 变量解析（含 R2_BINDINGS 校验）
 src/credentials.ts          S3 凭据 AES-256-GCM 加解密（WebCrypto）
@@ -30,6 +34,7 @@ src/time.ts                 严格 RFC3339 解析、ISO 时间格式化
 src/base64.ts / hex.ts      严格 base64、字节/UTF-8 工具
 src/http.ts / errors.ts     请求体校验、响应与错误信封
 src/handlers/               status / locks(acquire, heartbeat, release) / sign / complete / provider_bootstrap
+src/handlers/assets.ts      POST /v1/assets/reserve
 src/types.ts                D1 / R2 绑定与数据行的最小结构化类型
 scripts/machine.mjs         机器管理 CLI：create / list / revoke / set-force / reset-claim
 scripts/config.mjs          机器 provider 配置管理 CLI：set / show
@@ -37,6 +42,7 @@ scripts/credentials.mjs     机器 bucket S3 凭据管理 CLI：set / list / del
 scripts/bootstrap.mjs       从线上 compass 清单引导 revisions 水位（只增不减）
 scripts/d1.mjs              各脚本共用的 wrangler d1 execute 包装与输出解析
 test/                       vitest 测试（node:sqlite 作为 D1 的本地替身）
+test/assets.test.ts         资产预留、发布引用、跨 namespace 共享、GC/库存与定时任务测试
 ```
 
 ## 环境要求
@@ -311,15 +317,19 @@ node scripts/credentials.mjs delete --name <bucket> [--local|--remote]
 
 ## 数据模型
 
-迁移见 `migrations/0001_init.sql` 与 `migrations/0002_provider_bootstrap.sql`：
+迁移见 `migrations/0001_init.sql`、`migrations/0002_provider_bootstrap.sql` 与 `migrations/0003_asset_lifecycle.sql`：
 
 | 表 | 说明 |
 | --- | --- |
 | `machines` | 机器记录：`id`、唯一 `name`、`token_hash`（唯一，SHA-256 hex）、唯一 `generated_by`、`namespace`、`buckets`（JSON 数组字符串）、`can_force`、`enabled`、`created_at`、`revoked_at`，以及 provider 自举配置 `config_json`（TEXT，可为 NULL）、`config_version`（整数，默认 0） |
-| `revisions` | 每个 namespace 一行：`published_revision`、`highest_signed_revision`、`last_trigger_digest`、`last_published_at`、`last_published_by`，以及发布占用列 `publish_claim_lease_id` / `publish_claim_revision` / `publish_claim_at` |
+| `revisions` | 每个 namespace 一行：`published_revision`、`highest_signed_revision`、`last_trigger_digest`、`last_published_at`、`last_published_by`、发布占用列 `publish_claim_lease_id` / `publish_claim_revision` / `publish_claim_at`，以及最近一次成功发布使用的 `last_publish_token` |
 | `leases` | 每个 namespace 至多一个租约：`lease_id`（UUID，唯一）、`machine_id`、`revision`、`trigger_digest`、`force`、`acquired_at`、`heartbeat_at`、`expires_at` |
 | `signature_log` | 签名审计：`signed_at`、`machine_id`、`generated_by`、`namespace`、`revision`、`generate_date`、`lease_id`、`bucket`、`protocol`、`nscl_sha256`、`success` |
 | `bucket_credentials` | 每个 bucket 一行（主键 `bucket_name`）：`endpoint`、`region`、`s3_bucket`、`prefix`、`force_path_style`（0/1）、`access_key_enc`、`secret_key_enc`（AES-256-GCM 密文 base64）、`updated_at` |
+| `asset_manifests` | 每个 `(bucket_name, namespace, protocol)` 的当前 NSCL 摘要与修订号；是完整引用集合的版本标记 |
+| `storage_objects` | 每个 `(bucket_name, object_key)` 的类型、摘要、大小、状态（`reserved` / `available` / `retiring` / `deleting` / `deleted` / `legacy_protected`）及清理时间 |
+| `asset_refs` | 当前清单的活动引用，主键 `(bucket_name, namespace, protocol, object_key)`；全部协议与 namespace 都会保护同一对象 |
+| `asset_reservations` | 上传预留：`(lease_id, bucket_name, object_key)`、`kind`、`digest`、`expires_at`；活动租约优先于零引用判断 |
 
 时间约定：
 
@@ -515,7 +525,7 @@ Authorization: Bearer <machine token>
 
 ### POST /v1/locks/heartbeat
 
-请求 `{"leaseId":"..."}`。仅当租约为本机所有、未过期时，把 `heartbeat_at` 更新为当前时间并把 `expires_at` 延长为 `now + LEASE_TTL_SECONDS`（滑动过期）。即使该租约持有发布占用，也可以心跳续期。
+请求 `{"leaseId":"..."}`。仅当租约为本机所有、未过期时，把 `heartbeat_at` 更新为当前时间并把 `expires_at` 延长为 `now + LEASE_TTL_SECONDS`（滑动过期），同时延长该租约名下资产预留的过期时间。即使该租约持有发布占用，也可以心跳续期。
 
 成功 `200`：
 
@@ -529,7 +539,7 @@ Authorization: Bearer <machine token>
 
 请求 `{"leaseId":"..."}`。
 
-- 删除**本机**持有的该租约并返回 `200 {"released": true}`；
+- 删除**本机**持有的该租约及其资产预留并返回 `200 {"released": true}`；
 - 租约不存在或不属于本机：幂等返回 `200 {"released": false}`；
 - 租约仍持有活动发布占用：`409 publish_in_progress`（不会删除租约）；
 - 不会清理 revisions 上其他 lease 的 claim。
@@ -663,7 +673,8 @@ Authorization: Bearer <machine token>
     - 跨多个桶/协议时按 `manifests` 数组顺序依次写入；`v012` 先写带修订号的签名，使读取方在看到 `latest.json` 时对应签名已经存在；
 11. D1 原子提交（batch）：
 
-    - 受保护的 `UPDATE revisions SET published_revision=?, last_trigger_digest=?, last_published_at=?, last_published_by=?, publish_claim_* = NULL WHERE namespace=? AND published_revision<? AND publish_claim_lease_id=? AND publish_claim_revision=?`；
+    - 受保护的 `UPDATE revisions SET published_revision=?, last_trigger_digest=?, last_published_at=?, last_published_by=?, publish_claim_* = NULL, last_publish_token=? WHERE namespace=? AND published_revision<? AND publish_claim_lease_id=? AND publish_claim_revision=?`；
+    - 同 batch 后续的资产引用、清单元数据、对象状态和预留清理语句，全部以 `revisions.last_publish_token` 等于本次尝试的随机 token 为条件；若上面的受保护更新没有命中，这些语句不修改任何行；
     - 受保护的 `DELETE FROM leases WHERE lease_id=? AND machine_id=? AND EXISTS (SELECT 1 FROM revisions WHERE namespace=? AND published_revision >= ? AND publish_claim_lease_id IS NULL)`（仅当发布已落地且 claim 已清空时删除）；
     - `publishedAt = isoFromMs(nowMs)`，`publishedBy = machine.generatedBy`；
     - 若 batch 未生效：重新读取状态：
@@ -714,6 +725,74 @@ Authorization: Bearer <machine token>
 | 502 | `r2_write_failed` | R2 写入失败（claim 保留） |
 | 413 | `nscl_too_large` | NSCL 超过 `MAX_NSCL_BYTES` |
 
+## 不可变资产生命周期
+
+### 对象路径与登记
+
+只管理 `R2_BINDINGS` 对应桶内的三类规范路径（`prefix` 与绑定配置一致）：
+
+| `kind` | 对象键 | 说明 |
+| --- | --- | --- |
+| `torrent` | `[prefix/]assets/torrents/<sha256>.torrent` | 外置或仅有 magnet 的 `.torrent`；纯内嵌 `integrated` 不算对象 |
+| `nsci` | `[prefix/]assets/nsci/<sha256>.json` | `direct_file` 指纹落在 NSCL 摘要上 |
+| `direct_file` | `[prefix/]assets/files/<sha256>` | 其他外部直链文件 |
+
+`digest` 为 64 位小写 SHA-256。指针 `latest.json`、签名、版本 JSON、任意其他桶键不属于生命周期资产，不会被清理。
+
+### `POST /v1/assets/reserve`
+
+provider 在租约内上传前登记对象，请求体：
+
+```json
+{
+  "leaseId": "...",
+  "items": [
+    {
+      "bucket": "asxz-r2",
+      "key": "assets/torrents/<64hex>.torrent",
+      "kind": "torrent",
+      "digest": "<64hex>",
+      "size": 12345
+    }
+  ]
+}
+```
+
+- 每个请求 1–256 项；`key` 必须与所在桶绑定的 `prefix`、`kind`、`digest` 匹配；同一 `(bucket,key)` 不得重复；`size` 可选，为非负安全整数；
+- token 对应机器必须拥有该 bucket，且 Worker 有 `R2_BINDINGS` 映射；
+- 返回 `200 {"leaseId","expiresAt","items":[{"bucket","key","kind","digest","exists"}]}`；
+- `exists=false` 表示对象此前未登记，现已标为 `reserved` 并可上传；`exists=true` 表示对象已上传可用或可复用（`available` / `retiring` / `legacy_protected`），或已有其他上传者写入的 `reserved` 对象；
+- 新对象先登记再上传；若跳过 `reserve`，`complete` 会对已存在的对象自动登记（adopt）。`complete` 前对象必须已上传，否则拒绝发布；
+- `deleting` 状态的对象不可预留（`409 asset_unavailable`）；已 `deleted` 的墓碑可重新 `reserve` 复活为新的上传；
+- 错误：`401`、`403 bucket_not_allowed`、`409 lease_lost`、`409 asset_unavailable`、`400 invalid_request`、`500 r2_binding_missing`。
+
+租约心跳会同步延长该租约名下预留的 `expires_at`；释放租约或 GC 清理过期租约时会删除其预留。预留有效期内 GC 不清理对应 `reserved` 对象。
+
+### 发布、引用与删除
+
+- `complete` 从已通过签名的 v0.12 manifest 提取规范资产引用，校验对象：全新对象先用 HEAD 确认已上传并登记；`reserved` 对象 HEAD 确认存在；`deleting`/`deleted` 对象禁止引用；引用也会在租约内写入预留，避免与 GC 竞态；
+- manifest 对应的引用替换、新对象转为 `available`、过期对象转 `retiring`、活动引用删除全部在同一个 D1 batch 中提交。清单失败的发布不会改变引用、对象状态或 R2；
+- `asset_refs` 按 `(bucket_namespace, namespace, protocol, object_key)` 记录：同一对象被任意 namespace 或协议的任何当前清单引用，都不会被清理；旧修订的引用随新清单替换移除；
+- 零引用的 `available` 对象立即转 `retiring`，`unreferenced_at = now`，`delete_after = now + 7 天`；宽限期内新清单再次引用会复活为 `available` 并清除两个时间；
+- 没有引用且没有有效租约预留的 `reserved` 孤儿对象也会在租约失效后进入 `retiring` 并走同样的 7 天宽限期；失效预留由 GC 清理；
+- 宽限期到期后 GC 以条件更新把对象原子改为 `deleting`（再次确认零引用、零活动预留）再删除 R2，成功后标为 `deleted`；R2 删除失败保持 `deleting` 供下次重试，404 视为已删除；
+- 迁移前已存在但没有登记记录的对象在 `delete` 模式首次维护时登记为 `legacy_protected`，**永不自动删除**；通过新清单引用可自动 adopt 为 `available` 并纳入正常生命周期；
+- `retiring` 对象仍可被引用并复活；`deleting`/`deleted` 对象不会被新发布引用。
+
+### 定时维护与库存对账
+
+`src/maintenance.ts` 由 Worker 的 `[triggers] crons = ["17 3 * * *"]` 触发，也可直接调用 `runScheduledMaintenance(env, nowMs)`：
+
+1. `dry-run`（默认）只读：不写 D1、不删 R2；`delete` 模式先把桶中尚未登记的规范旧对象登记为 `legacy_protected`，再执行 GC：推进状态并删除到期对象；
+2. 执行库存对账：遍历每个配置的 R2 binding 的规范资产路径，报告 bucket 中存在但 D1 未登记的对象（`unregistered`），以及已登记 `available`/`retiring`/`legacy_protected` 但桶中缺失的对象（`missing`）；对账本身只报告、不删除；
+3. 日志只输出计数与摘要，不打印对象内容。
+
+### 上线注意
+
+- 先应用 `0003_asset_lifecycle.sql`；Worker 默认 `ASSET_GC_MODE=dry-run`，观察定时报告后再显式改成 `delete` 并重新部署；
+- 首次切换到引用追踪时，仍被当前 manifest 引用的旧对象可经 `complete` adopt；没有登记且没有引用的历史文件在 `delete` 模式的首次定时任务中登记为 `legacy_protected`，永不自动删除，需要运维自行盘点，不能期待自动清空旧桶；
+- 新 provider/协议应先接入 `reserve` 与生命周期接口，再开启删除模式。
+
 ## Minisign 签名格式
 
 - 密钥：`MINISIGN_PUBLIC_KEY` 为 base64(`"Ed"` ‖ 8 字节 keynum ‖ 32 字节 Ed25519 公钥)；私钥为上文所述的 158 字节格式；
@@ -738,6 +817,7 @@ Authorization: Bearer <machine token>
 | `MAX_NSCL_BYTES` | `8388608` | 单个 NSCL 字节上限（解码后） |
 | `R2_BINDINGS` | 无（空对象） | JSON：bucket 名 → `{binding, prefix?}`；合法性与绑定解析见上文 |
 | `BOOTSTRAP_REFRESH_SECONDS` | `86400` | `GET /v1/provider/bootstrap` 响应中的 `refreshAfterSeconds`（秒），正整数 |
+| `ASSET_GC_MODE` | `dry-run` | 不可变资产定时维护模式：`dry-run` 只报告不修改，`delete` 才实际推进状态并删除 R2 对象 |
 | `CREDENTIAL_ENCRYPTION_KEY`（secret） | 无 | base64 的 32 字节 AES-256-GCM 密钥，用于加密/解密 D1 中的 S3 凭据；缺失或非法时 bootstrap 返回 `500 credentials_unavailable` |
 
 配置变量在**每次请求**（认证之后）解析；非法配置返回 `500 invalid_configuration` 并记录到 Worker 日志。正整数变量必须匹配 `^[0-9]+$` 且 > 0（空字符串视为未设置）。
@@ -754,7 +834,7 @@ Worker 只写最终指针对象：
 
 `prefix` 来自 `R2_BINDINGS`，规范化后为空则不添加前缀。旧协议 `.minisig` 文件名保持不变；`v012` 使用带修订号的签名文件名，且指针发布顺序为先签名后 manifest。
 
-不可变对象（`.torrent`、`assets/nsci/*`、`assets/files/*` 等）由 provider 直接上传到同一个（或对应的）R2 桶；本 Worker 不生成、不校验也不删除它们。`complete` 只校验 manifest 与签名并覆盖写指针。
+不可变对象（`.torrent`、`assets/nsci/*`、`assets/files/*` 等）由 provider 直接上传到同一个（或对应的）R2 桶；本 Worker 不代理上传、也不生成它们，但会在 `complete` 前校验引用对象、记录跨 namespace/协议引用，并由定时任务在 7 天宽限期后清理零引用对象。`assets/torrents`、`assets/nsci`、`assets/files` 下的全部对象都由生命周期管理；其他键（包括最终指针）不在清理范围内。
 
 ## 安全与可靠性要点
 
@@ -765,11 +845,13 @@ Worker 只写最终指针对象：
 - `GET /v1/provider/bootstrap` 不泄露部分状态：配置/结构/凭据任一环节异常都返回统一错误信封，不回显任何密钥材料；`credentials_unavailable` 对密钥缺失、密钥错误、密文篡改与 AAD 不符使用同一消息；
 - 并发安全依赖单条 SQL 的 `WHERE` 守卫与 D1 串行化语义：`acquire` 的 `ON CONFLICT ... WHERE`、`complete` 的 claim 与 commit `UPDATE` 均在 SQL 内重新检查 `published_revision`、claim 与租约状态；
 - `complete` 的 D1 提交与租约删除在同一个 batch 中原子执行；R2 写入在 D1 提交之前，任何 R2 失败都不推进 D1 水位并保留 claim 供运维恢复；
+- 资产删除默认关闭；对象必须同时满足“零引用、无有效预留、超过 7 天宽限期、不在 `legacy_protected`”才会在 `delete` 模式被删除，删除前二次条件确认，失败保留重试状态；
+- `complete` 先完成全部引用校验并在租约内预留对象，再参与发布占用与 D1 提交；校验失败不会留下 claim 或半写入的引用；
 - 测试覆盖了竞态/故障注入：并发 acquire、并发 complete、提交前 claim 被清除/替换/发布被推进、R2 put 失败、签名写入 batch 失败回滚、租约在 R2 写入期间过期、复用修订号的重新签名要求等。
 
 ## 测试覆盖
 
-`npm test` 当前 10 个测试文件、430 个用例：
+`npm test` 当前 11 个测试文件、455 个用例：
 
 | 文件 | 用例数 | 覆盖 |
 | --- | --- | --- |
@@ -783,6 +865,7 @@ Worker 只写最终指针对象：
 | `test/scripts.test.ts` | 29 | d1 包装输出解析、SQL 构造与对真实迁移的执行、machine/bootstrap/reset-claim CLI 全路径 |
 | `test/provider-bootstrap.test.ts` | 49 | bootstrap 成功路径、派生覆盖与规范化、stateVersion 稳定性、配置错误（21 种非法结构）、auth/路由/方法、密钥与解密失败、WebCrypto 加解密单元测试 |
 | `test/admin-scripts.test.ts` | 26 | config/credentials 辅助校验、SQL 转义与对真实迁移的执行、常量时间和随机 nonce 的加解密、Node↔Worker 互通、set/show/list/delete 全路径、明文不泄露 |
+| `test/assets.test.ts` | 25 | 规范资产路径、预留/权限/租约/校验、发布引用与跨 namespace 共享、7 天 GC/复活/失败重试/legacy 保护与登记、库存对账、定时 dry-run/delete |
 
 说明：D1 的本地替身实现了 `prepare/bind/first/all/run/batch`，`batch` 使用 `BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK` 模拟 D1 的串行事务语义；测试中的 `D1Hooks` 可在语句前后注入竞态或故障（例如在提交 batch 内修改 DB）。
 
@@ -803,7 +886,7 @@ Worker 只写最终指针对象：
 5. `npx wrangler secret put MINISIGN_PRIVATE_KEY` → 粘贴未加密私钥 base64；
 6. 确认 `MINISIGN_PUBLIC_KEY` 与私钥匹配（测试向量与线上样例可用于核对）；
 7. 生成 32 字节随机密钥并 `npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY`（见第 8 节）；
-8. `npm run db:migrate:remote`（应用 `0001_init.sql` 与 `0002_provider_bootstrap.sql`）；
+8. `npm run db:migrate:remote`（应用 `0001_init.sql`、`0002_provider_bootstrap.sql` 与 `0003_asset_lifecycle.sql`）；
 9. `npm run bootstrap:remote`（或 `node scripts/bootstrap.mjs --revision <N> --remote`）；
 10. `npm run deploy` → `curl https://flux.nodest.one/healthz`；
 11. `node scripts/machine.mjs create ... --remote` 创建 provider token，并配置到 provider 侧；

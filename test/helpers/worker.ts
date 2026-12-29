@@ -683,7 +683,13 @@ export async function publishFlow(
       }),
     );
   } else {
-    signResponse = await signViaApi(h, acquire.leaseId, acquire.revision, items);
+    signResponse = await signViaApi(
+      h,
+      acquire.leaseId,
+      acquire.revision,
+      items,
+      options.token === undefined ? {} : { token: options.token },
+    );
     if (signResponse.status !== 200) {
       throw new Error(`publishFlow: sign failed: ${signResponse.status} ${signResponse.text}`);
     }

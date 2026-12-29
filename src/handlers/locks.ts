@@ -211,6 +211,12 @@ export async function handleHeartbeat(request: Request, ctx: RequestContext): Pr
   if ((result.meta?.changes ?? 0) !== 1) {
     throw new ApiError(409, "lease_lost", "lease is missing, expired, or owned by another machine");
   }
+  // Keep upload reservations on the same sliding expiry as their lease. GC
+  // also joins leases directly, so a failed bookkeeping update here cannot
+  // expose reserved objects to deletion.
+  await env.DB.prepare("UPDATE asset_reservations SET expires_at = ? WHERE lease_id = ?")
+    .bind(expiresAt, leaseId)
+    .run();
   return jsonResponse({
     leaseId,
     expiresAt: isoFromMs(expiresAt),
@@ -241,6 +247,7 @@ export async function handleRelease(request: Request, ctx: RequestContext): Prom
     .bind(leaseId, machine.id)
     .run();
   if ((result.meta?.changes ?? 0) === 1) {
+    await env.DB.prepare("DELETE FROM asset_reservations WHERE lease_id = ?").bind(leaseId).run();
     return jsonResponse({ released: true });
   }
   // Either the lease is missing / not ours (idempotent no-op) or it holds a

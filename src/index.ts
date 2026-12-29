@@ -2,11 +2,13 @@ import { authenticate, type RequestContext } from "./auth";
 import { ConfigError, readConfig } from "./config";
 import { ApiError, errorBody } from "./errors";
 import { handleComplete } from "./handlers/complete";
+import { handleReserveAssets } from "./handlers/assets";
 import { handleAcquire, handleHeartbeat, handleRelease } from "./handlers/locks";
 import { handleProviderBootstrap } from "./handlers/provider_bootstrap";
 import { handleSign } from "./handlers/sign";
 import { handleStatus } from "./handlers/status";
 import { apiErrorResponse, jsonResponse } from "./http";
+import { runScheduledMaintenance } from "./maintenance";
 import type { Env } from "./types";
 
 export type Handler = (request: Request, ctx: RequestContext) => Promise<Response>;
@@ -19,6 +21,7 @@ const ROUTES: Readonly<Record<string, Partial<Record<Method, Handler>>>> = {
   "/v1/locks/heartbeat": { POST: handleHeartbeat },
   "/v1/locks/release": { POST: handleRelease },
   "/v1/locks/complete": { POST: handleComplete },
+  "/v1/assets/reserve": { POST: handleReserveAssets },
   "/v1/sign": { POST: handleSign },
   "/v1/provider/bootstrap": { GET: handleProviderBootstrap },
 };
@@ -81,4 +84,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 
 export default {
   fetch: handleRequest,
+  scheduled: async (_controller: unknown, env: Env): Promise<void> => {
+    await runScheduledMaintenance(env);
+  },
 };
